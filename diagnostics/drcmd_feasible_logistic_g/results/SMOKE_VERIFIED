@@ -1,0 +1,4 @@
+PASS: 3 paired datasets.
+Native package source, baseline reproduction, fitted kappa/m identity, actual positive weights checked.
+Native g and h internal splits and outer folds match baseline; EEM/TMLE disabled.
+Independent uncentered arm-score calculation agrees; original input hashes unchanged.

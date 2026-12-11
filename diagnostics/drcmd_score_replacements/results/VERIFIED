@@ -1,0 +1,5 @@
+COMPLETE: 600 original datasets, 3600 diagnostic/context records, 18 summary rows.
+Maximum reconstructed-baseline discrepancy: 1.77635683940025e-15
+All original data/fold/seed identities checked; no estimator refits or new datasets.
+Paired difference = replacement squared error minus baseline squared error; negative favors replacement.
+All finite extreme estimates retained. Failures and paired denominators explicit.

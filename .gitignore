@@ -1,6 +1,62 @@
-
+# Local R installations, sessions, credentials, and editor state
 /library/
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+.Renviron
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
 
-/results/logs/
-/validation/*.log
+# Runtime logs and temporary files
+**/logs/
+*.log
+*.out
+*.err
+*.tmp
+*.bak
+*~
 /validation/SMOKE_COMPLETE
+/results/submission.txt
+/results/scheduler_accounting.txt
+/results/drcmd_eem_v1/submission.txt
+/results/drcmd_eem_v1/scheduler_accounting.txt
+
+# Checkpoints, except the two inputs read by the training report
+**/checkpoints/*
+!/diagnostics/drcmd_training_weights/results/checkpoints/e05_r0087/
+/diagnostics/drcmd_training_weights/results/checkpoints/e05_r0087/*
+!/diagnostics/drcmd_training_weights/results/checkpoints/e05_r0087/complete.rds
+!/diagnostics/drcmd_training_weights/results/checkpoints/e05_r0087/D.rds
+
+# Full predictions require a separate validation archive
+/diagnostics/drcmd_training_weights/results/held_out_predictions.csv
+
+# Superseded development attempts and refactor replay objects
+/diagnostics/*/development/
+/maintenance/readability_20261203/*_replay.rds
+/results/drcmd_eem_v1/verification/checker_retest/
+/reports/Group1_DRCMD_Investigation_artifacts/before_condensation_20261209/
+
+# Duplicate comparison exports and secondary report copies
+/results/drcmd_eem_v1/comparison/matched_replicates.csv
+/results/drcmd_eem_v1/comparison/matched_summary.csv
+/results/drcmd_eem_v1/comparison/01_observation_heterogeneity/
+/results/drcmd_eem_v1/comparison/02_outcome_slope/
+/results/drcmd_eem_v1/comparison/03_nonlinear_outcome/
+/results/drcmd_eem_v1/report/
+/reports/Group1_DRCMD_Investigation_artifacts/report_text.txt
+
+# Rebuildable LaTeX and knitr intermediates; preserve final PDFs
+*.tex
+*.aux
+*.toc
+*.fls
+*.fdb_latexmk
+**/*_files/
+**/*_cache/

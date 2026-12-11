@@ -1,0 +1,4 @@
+PASS: 400 original datasets; 1600 version records; A/B match prior diagnostic.
+Summary, propensity boundary counts, paired MSE changes and row-272 scores independently verified.
+PDF performance and row-272 tables checked against CSVs.
+Verified: 2026-12-07 06:14:02

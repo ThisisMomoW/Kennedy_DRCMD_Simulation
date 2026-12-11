@@ -1,0 +1,150 @@
+                 DRCMD with an estimated logistic propensity
+
+                                                  Mo Wang
+
+
+
+1       Main findings
+Changing only the exposure-propensity learner to weighted main-effects logistic regression reduced the ob-
+served RD RMSE at high heterogeneity (s = 5) from 2.575 to 1.136. The paired MSE change (modified
+minus baseline) was -5.340 with Monte Carlo SE 1.943, using all 200 pairs. The modification had smaller
+absolute error in 126/200 replicates (63%). There was also a smaller RMSE reduction at s = 1, from 0.133
+to 0.114; its paired MSE change is less precisely distinguished from zero.
+The improvement is substantial but does not remove instability. At s = 5, out-of-range RD estimates fell
+from 33 to 11; the modified estimates still reached -9.215. Bias changed from -0.106 to -0.119, so the RMSE
+gain is principally a reduction in dispersion, not an observed reduction in absolute bias.
+
+                    Table 1: All finite estimates are retained. Outside counts refer to
+                    RD estimates outside [-1,1]. Kennedy results are saved, dataset-
+                    matched context.
+
+    s   Method                   Bias (MCSE)             ESD     RMSE (MCSE)              Outside   Finite
+    1   DRCMD: GAM g             -0.012 (0.009)          0.133   0.133 (0.013)                 0    200/200
+    1   DRCMD: logistic g        -0.008 (0.008)          0.114   0.114 (0.006)                 0    200/200
+    1   Kennedy direct GAM       -0.024 (0.015)          0.206   0.207 (0.038)                 2    200/200
+    5   DRCMD: GAM g             -0.106 (0.182)          2.579   2.575 (0.477)                33    200/200
+    5   DRCMD: logistic g        -0.119 (0.080)          1.132   1.136 (0.264)                11    200/200
+    5   Kennedy direct GAM       -0.138 (0.095)          1.338   1.342 (0.376)                 9    200/200
+
+
+On the same 200 high-heterogeneity datasets, Kennedy direct GAM has RMSE 1.342. The DRCMD-minus-
+Kennedy RMSE gap changes from 1.233 to -0.206. This is a descriptive reversal on these datasets, not
+evidence of a universal ranking. At s = 1, Kennedy’s RMSE is 0.207.
+
+
+2       Controlled comparison and propensity accuracy
+Both procedures are fully feasible. We reuse the original 200 datasets at each of s = 1, 5, with n = 500, 80%
+population exposure missingness and true RD 0.117935793510971. The exposure, outcome and observation
+logits are respectively 0.4X1 −0.4X2 , −0.5+0.5X1 +0.5X2 +0.5A, and cs +s(0.4X1 +0.2Y ), with independent
+uniform(-1,1) covariates and the original population-calibrated intercepts. No data are regenerated.
+The baseline uses the original GAM fits throughout. The modified procedure reuses its fitted κ and ma on
+training and held-out rows exactly. In each outer training fold, it estimates g1 by binomial-logit A ~ X1 +
+                                           κ. The main-effects logistic form for g is correctly specified in
+X2 using observed exposures and weights 1/ˆ︁
+Scenario 1; the coefficients and observation weights are still estimated. Only the g learner changes. Both
+arm pseudo-outcomes and their Gaussian GAM regressions are refitted. Truth enters only the evaluation of
+completed fits.
+
+
+                                                     1
+Both versions use the same five outer folds and actual internal CV partitions, cutoff 0.01, and ordinary
+DRCMD with EEM and TMLE disabled. The point estimate is the native arm difference psi_hat_ate. For
+arm a, the package centers qa = ma + 1(A = a)(Y − ma )/ga by the mean training ma , regresses the centered
+response on (X1 , X2 , Y ) with R weights, and evaluates the original centered final score. Equivalently its
+uncentered score is ha + R(qa − ha )/ˆ︁
+                                      κ. Training constants and final fitted kappa are unchanged; neither q
+nor the final RD is clipped.
+
+                         Table 2: Held-out propensity accuracy. Central rows have true g1
+                         in [0.4,0.6]; hits are fitted g1 at 0.01 or 0.99. Each setting/version
+                         has 100,000 held-out predictions across 200 replicates.
+
+                    s     g learner   Held-out g RMSE         Cutoff hits / central rows     Percent
+                    1     GAM         0.118                   0 / 75640                      0.00
+                    1     Logistic    0.101                   0 / 75640                      0.00
+                    5     GAM         0.188                   629 / 75517                    0.83
+                    5     Logistic    0.165                   160 / 75517                    0.21
+
+
+Propensity MSE improved in 185/200 replicates at s = 5 and 199/200 at s = 1. At s = 5, the paired change
+in propensity MSE is -0.00780 (MCSE 0.00075). This is broader evidence of prediction improvement than
+the two row examples alone.
+
+
+3       Paired errors and the extreme observations
+
+                         Table 3: Negative MSE changes favor logistic g. The five largest
+                         absolute baseline errors are fixed within each setting. The final
+                         column is a diagnostic only; they remain in the primary analysis.
+
+                  MSE change
+    s    Pairs    (MCSE)                      Smaller error            Top-five share    Other 195 change (MCSE)
+    1     200     -0.0047 (0.0031)            118/200                  73.0%             -0.0013 (0.0005)
+    5     200     -5.3399 (1.9431)            126/200                  72.1%             -1.5272 (0.5769)
+
+
+At s = 5, the fixed five largest baseline errors contribute -3.851 of the full mean change of -5.340, or 72.1%.
+Among the remaining 195 pairs, RMSE changes from 1.347 to 0.535. Thus the gain is concentrated in
+extremes but is not confined to those five. At s = 1, the five largest baseline errors account for 73.0% of the
+smaller overall gain. Monte Carlo SEs use independent simulation replicates; heavy tails limit the precision
+of a 200-replicate comparison.
+
+                         Table 4: Requested feasible row traces: e05_r0087, row 272 (fold
+                         5), and e05_r0180, row 110 (fold 1). Row RD / n is the signed
+                         individual score difference divided by 500.
+
+                 Replicate     Row    g learner    g1             q1        Row RD / n     Replicate RD
+                 r0087          272   GAM          0.01000        -90.31    -18.481        -18.711
+                 r0087          272   Logistic     0.02076        -43.04    -9.025         -9.215
+                 r0180          110   GAM          0.01000        -98.94    -15.512        -15.169
+                 r0180          110   Logistic     0.01732        -56.71    -8.954         -8.709
+
+
+
+
+                                                              2
+Both rows have observed A = 1, Y = 0. The logistic propensity moves away from 0.01, reducing the
+magnitude of the arm-1 pseudo-outcome and the row’s negative RD contribution. However, it remains
+far below true g1 (0.487 for row 272 and 0.328 for row 110). The unchanged outcome predictions m1 are
+0.912 and 0.999, respectively, while fitted final kappa remains 0.010 and 0.01287. The small propensity and
+observation denominators therefore still amplify large outcome residuals. Refit h predictions and both arm
+contributions are saved in row_traces.csv; the table uses the ordinary feasible baseline, not the earlier
+true-kappa version. Changing g alone demonstrably reduces these errors, but these traces do not establish
+which additional model change would best resolve them.
+
+
+4    Fit status and reproducibility
+All 200 estimates per method and setting were finite, with no execution failures or timeouts, and all 200
+native intervals per setting/version were available. Finite output does not imply every subfit converged: 9
+of 12,000 logistic fits reported nonconvergence, including two full outer-training fits in e05_r0013 and seven
+internal-CV fits across e05_r0013 and e05_r0195. Their finite estimates are retained. The GAM objects
+did not expose a converged flag; their captured warnings and iteration information remain available. Native
+all-zero ensemble warnings from the unused direct-contrast regressions are recorded separately and do not
+replace the selected arm-difference estimate.
+The pinned DRCMD 0.1.0 commit is 76dc26abdb921025a2710b2826e96efe9b9df800, with SuperLearner
+2.0-40 and gam 1.22-4. The GAM wrapper uses deg.gam=2 and cts.num=4. The exported package function
+is called; a temporary in-process adapter reuses baseline kappa/m and restores the original RNG state before
+g fitting. Installed package files are unchanged. Every full and inner logistic fit’s actual prior.weights was
+checked. Smoke tests additionally reproduced g coefficients and predictions by an independent weighted glm
+call. Baseline point estimates matched saved values exactly on all 400 datasets; score reconstruction, outer
+folds, g/h inner splits, data hashes, seeds and unchanged nuisance predictions also passed verification.
+The new directory is diagnostics/drcmd_feasible_logistic_g/. Its README gives the run, validation
+and scheduler commands. results/ contains replicate-level results, paired changes, MCSEs, propensity
+diagnostics, row traces, warnings and checkpoints. Rendering uses only these saved outputs:
+
+rmarkdown::render("diagnostics/drcmd_feasible_logistic_g/report.Rmd",
+  output_format = "pdf_document",
+  output_file = "DRCMD_Feasible_Logistic_G.pdf",
+  output_dir = "diagnostics/drcmd_feasible_logistic_g/results")
+
+
+The estimated logistic model improves held-out g prediction and carries a substantial gain through to RD
+estimation at high heterogeneity. The observed gain depends heavily, but not entirely, on a few extreme
+datasets. Remaining extremes and numerical warnings show that correct propensity-model form alone does
+not guarantee stable estimation, unbiasedness or valid inference.
+
+
+
+
+                                                      3
+

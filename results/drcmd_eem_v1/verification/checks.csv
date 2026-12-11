@@ -1,0 +1,4 @@
+"key","group","data_match","seed_match","fold_match","native_eem_calls","ordinary_augmentation_calls","tml_calls","original_checkpoint_md5_unchanged","original_estimate_se_ci_max_error"
+"e01_r0001",1,TRUE,TRUE,TRUE,5,0,0,TRUE,4.44089209850063e-16
+"e07_r0001",2,TRUE,TRUE,TRUE,5,0,0,TRUE,4.44089209850063e-16
+"nl01_r0001",3,TRUE,TRUE,TRUE,5,0,0,TRUE,3.88578058618805e-16

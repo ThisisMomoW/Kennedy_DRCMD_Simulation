@@ -1,0 +1,31 @@
+R version 4.4.0 Patched (2024-05-22 r86590)
+Platform: x86_64-conda-linux-gnu
+Running under: Rocky Linux 9.4 (Blue Onyx)
+
+Matrix products: default
+BLAS:   /jhpce/shared/community/core/conda_R/4.4/R/lib64/R/lib/libRblas.so 
+LAPACK: /jhpce/shared/community/core/conda_R/4.4/R/lib64/R/lib/libRlapack.so;  LAPACK version 3.12.0
+
+locale:
+ [1] LC_CTYPE=C.UTF-8       LC_NUMERIC=C           LC_TIME=C.UTF-8       
+ [4] LC_COLLATE=C.UTF-8     LC_MONETARY=C.UTF-8    LC_MESSAGES=C.UTF-8   
+ [7] LC_PAPER=C.UTF-8       LC_NAME=C              LC_ADDRESS=C          
+[10] LC_TELEPHONE=C         LC_MEASUREMENT=C.UTF-8 LC_IDENTIFICATION=C   
+
+time zone: US/Eastern
+tzcode source: system (glibc)
+
+attached base packages:
+[1] stats     graphics  grDevices utils     datasets  methods   base     
+
+loaded via a namespace (and not attached):
+ [1] vctrs_0.6.5       cli_3.6.3         knitr_1.48        rlang_1.1.4      
+ [5] xfun_0.46         generics_0.1.3    textshaping_0.4.0 glue_1.7.0       
+ [9] colorspace_2.1-1  htmltools_0.5.8.1 tinytex_0.52      ragg_1.3.2       
+[13] scales_1.3.0      fansi_1.0.6       rmarkdown_2.27    grid_4.4.0       
+[17] evaluate_0.24.0   munsell_0.5.1     tibble_3.2.1      fastmap_1.2.0    
+[21] yaml_2.3.10       lifecycle_1.0.4   compiler_4.4.0    dplyr_1.1.4      
+[25] pkgconfig_2.0.3   farver_2.1.2      systemfonts_1.1.0 digest_0.6.36    
+[29] R6_2.5.1          tidyselect_1.2.1  utf8_1.2.4        pillar_1.9.0     
+[33] magrittr_2.0.3    withr_3.0.1       tools_4.4.0       gtable_0.3.5     
+[37] ggplot2_3.5.1    

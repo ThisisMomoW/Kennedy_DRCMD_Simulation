@@ -1,0 +1,5 @@
+PASS: all 16 settings, calibrated intercepts, risks and quadrature checks.
+PASS: all 3200 data hashes and evaluation objects reproduced exactly.
+PASS: 20 method replays, saved folds, estimate/SE/CI and nuisance/score predictions.
+PASS: independent Kennedy score and paired SE; EEM changes only eem_ind.
+PASS: three- and four-method report data and plot layers unchanged.

@@ -1,0 +1,5 @@
+PASS: cached EEM attempts resume without changing checkpoint bytes.
+PASS: full-summary command refuses 3/3200 partial EEM results.
+PASS: 9603 comparison records, 64 planned rows, 3197 EEM attempts pending, none counted as failures.
+PASS: all three scenario task ranges match the original attempt plan.
+PASS: original source guard, original results and PDF checksums unchanged.

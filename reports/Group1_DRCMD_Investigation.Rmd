@@ -1,0 +1,477 @@
+---
+title: "Group 1: understanding instability in DRCMD"
+author: "Mo Wang"
+date: "December 9, 2026"
+output:
+  pdf_document:
+    number_sections: true
+    latex_engine: pdflatex
+fontsize: 10pt
+geometry: margin=1in
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{float}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+  fig.align = "center", fig.pos = "H")
+root <- normalizePath("..", mustWork = TRUE)
+.libPaths(unique(c(file.path(root, "library"), .libPaths())))
+source("Group1_DRCMD_Investigation_support.R", local = TRUE)
+output <- file.path(root, "reports/Group1_DRCMD_Investigation_artifacts")
+dir.create(output, recursive = TRUE, showWarnings = FALSE)
+data <- group1_inputs(root)
+checks <- group1_verify(data, output)
+tables <- group1_tables(data)
+for (name in names(tables)) {
+  write.csv(tables[[name]], file.path(output, paste0("table_", name, ".csv")), row.names = FALSE)
+}
+paired_plot <- group1_paired_figure(data$feasible_pairs, output)
+fmt <- function(x, digits = 3) formatC(x, digits = digits, format = "f")
+percent <- function(x) paste0(fmt(100*x, 1), "%")
+value <- function(part, s, method, column) {
+  x <- data[[paste0(part, "_summary")]]
+  id <- if ("method" %in% names(x)) "method" else "version"
+  result <- x[x$s == s & x[[id]] == method, column]
+  stopifnot(length(result) == 1)
+  result
+}
+pair <- function(part, s, method, column) {
+  x <- data[[paste0(part, "_paired_mse")]]
+  selected <- x$s == s
+  if (part == "score") selected <- selected & x$method == method
+  if (part %in% c("training", "upstream")) selected <- selected & x$comparison == method
+  result <- x[selected, column]
+  stopifnot(length(result) == 1)
+  result
+}
+effect <- function(part, s, method, digits = 3) {
+  paste0(fmt(pair(part,s,method,"mse_difference"),digits),
+    " (MCSE ",fmt(pair(part,s,method,"mcse"),digits),")")
+}
+score_estimate <- function(key, method) {
+  x <- data$score_replicates
+  x$estimate[x$key == key & x$method == method]
+}
+row110 <- subset(data$upstream_trace, key == "e05_r0180" & row == 110)
+trace_value <- function(version, arm, column) row110[row110$version == version & row110$arm == arm, column]
+feasible110 <- subset(data$feasible_trace, key == "e05_r0180" & row == 110)
+feasible_row <- function(version, column) feasible110[feasible110$version == version, column]
+quantile_value <- function(s, probability, column) {
+  x <- paired_plot$quantiles
+  x[x$s == s & x$quantile == probability, column]
+}
+```
+
+```{r presentation-tables, include=FALSE}
+# Presentation changes only; all original numerical calculations and checks remain.
+tables$upstream$Version[1] <- "C: baseline (fitted g, m)"
+tables$feasible$Method[tables$feasible$Method == "DRCMD: GAM propensity"] <- "A: ordinary DRCMD (GAM g)"
+tables$feasible$Method[tables$feasible$Method == "DRCMD: logistic propensity"] <- "DRCMD: logistic g"
+high_s_pairs <- subset(data$feasible_pairs, s == 5)
+stopifnot(nrow(high_s_pairs) == 200,
+  all(is.finite(high_s_pairs$baseline)), all(is.finite(high_s_pairs$modified)))
+probabilities <- c(.5, .95, .99)
+gam_error <- abs(high_s_pairs$baseline - high_s_pairs$truth)
+logistic_error <- abs(high_s_pairs$modified - high_s_pairs$truth)
+gam_quantiles <- unname(quantile(gam_error, probabilities, type = 7))
+logistic_quantiles <- unname(quantile(logistic_error, probabilities, type = 7))
+saved_quantiles <- paired_plot$quantiles[paired_plot$quantiles$s == 5, ]
+saved_quantiles <- saved_quantiles[match(probabilities, saved_quantiles$quantile), ]
+quantile_difference <- pmax(abs(gam_quantiles - saved_quantiles$baseline),
+  abs(logistic_quantiles - saved_quantiles$modified))
+stopifnot(all(quantile_difference < 1e-12))
+checks <- rbind(checks, data.frame(check = paste("Displayed absolute-error quantile", probabilities),
+  compared_values = 2L, maximum_difference = quantile_difference))
+write.csv(checks, file.path(output, "numerical_checks.csv"), row.names = FALSE)
+tables$quantiles <- data.frame(Quantile = c("Median", "95th percentile", "99th percentile"),
+  `GAM propensity` = fmt(gam_quantiles), `Logistic propensity` = fmt(logistic_quantiles),
+  check.names = FALSE)
+for (name in c("upstream", "feasible", "quantiles")) {
+  write.csv(tables[[name]], file.path(output, paste0("table_", name, ".csv")), row.names = FALSE)
+}
+extreme_methods <- c(baseline = "Fully estimated DRCMD", true_kappa = "True final kappa",
+  exact_h_fitted = "Exact h of fitted q", true_kappa_exact_h = "Both final replacements", all_oracle = "All oracle")
+extreme_table <- data.frame(Version = unname(extreme_methods),
+  RD = fmt(vapply(names(extreme_methods), function(method) score_estimate("e03_r0116", method), 0), 4))
+sensitivity_row <- function(part, s, comparison, label) {
+  if (part == "score") {
+    share <- "top5_signed_share_of_difference"
+    remaining <- "excluding_baseline_top5_difference"
+    remaining_se <- "excluding_baseline_top5_mcse"
+  } else if (part == "training") {
+    share <- "top5_signed_share"
+    remaining <- "remaining_mse_difference"
+    remaining_se <- "remaining_mcse"
+  } else {
+    share <- "top5_signed_share"
+    remaining <- "remaining_mse_change"
+    remaining_se <- "remaining_mcse"
+  }
+  data.frame(s = s, Comparison = label,
+    `All 200: MSE change (MCSE)` = paste0(fmt(pair(part,s,comparison,"mse_difference"),4),
+      " (",fmt(pair(part,s,comparison,"mcse"),4),")"),
+    `Top-five share` = percent(pair(part,s,comparison,share)),
+    `Other 195: change (MCSE)` = paste0(fmt(pair(part,s,comparison,remaining),4),
+      " (",fmt(pair(part,s,comparison,remaining_se),4),")"), check.names = FALSE)
+}
+score_sensitivity <- do.call(rbind, lapply(c(1,3,5), function(s)
+  sensitivity_row("score",s,"true_kappa","True final kappa vs A")))
+score_sensitivity <- rbind(score_sensitivity,
+  sensitivity_row("score",3,"exact_h_fitted","Exact h vs A"))
+training_sensitivity <- rbind(
+  sensitivity_row("training",1,"C_minus_B","C vs B"),
+  sensitivity_row("training",5,"C_minus_B","C vs B"),
+  sensitivity_row("training",5,"D_minus_A","Logistic kappa D vs A"),
+  sensitivity_row("training",5,"D_minus_C","Logistic kappa D vs C"))
+upstream_sensitivity <- rbind(
+  sensitivity_row("upstream",5,"C_g_minus_C","True g vs C"),
+  sensitivity_row("upstream",5,"C_m_minus_C","True m vs C"),
+  sensitivity_row("upstream",5,"C_g_minus_C_m","True g vs true m"))
+feasible_sensitivity <- do.call(rbind, lapply(c(1,5), function(s)
+  sensitivity_row("feasible",s,NULL,"Logistic g vs GAM g")))
+appendix_tables <- list(extreme = extreme_table, score_sensitivity = score_sensitivity,
+  training_sensitivity = training_sensitivity, upstream_sensitivity = upstream_sensitivity,
+  feasible_sensitivity = feasible_sensitivity)
+for (name in names(appendix_tables)) {
+  write.csv(appendix_tables[[name]], file.path(output, paste0("appendix_",name,".csv")), row.names = FALSE)
+}
+```
+
+**Overview.** At \(n=500\) in Group 1, increasing exposure-observation heterogeneity
+produced large, tail-dominated errors in ordinary DRCMD.
+A fully feasible weighted logistic propensity reduced RMSE at \(s=5\) from
+`r fmt(value("feasible",5,"baseline","rmse"))` to
+`r fmt(value("feasible",5,"logistic_g","rmse"))`, mainly by reducing extreme errors.
+
+**DGP.** With independent \(X_1,X_2\sim\operatorname{Uniform}(-1,1)\),
+\[
+\begin{aligned}
+\operatorname{logit}g_1(X)&=0.4X_1-0.4X_2,\\
+\operatorname{logit}m_a(X)&=-0.5+0.5X_1+0.5X_2+0.5a,\\
+\operatorname{logit}\kappa_s(X,Y)&=c_s+s(0.4X_1+0.2Y).
+\end{aligned}
+\]
+Here \(g_1=P(A=1\mid X)\), \(m_a=P(Y=1\mid A=a,X)\), and
+\(R=1\) means **exposure observed**, with \(\kappa_s=P(R=1\mid X,Y)\).
+Only A is missing; X and Y are fully observed.
+Each fixed \(c_s\) gives **80% population missingness**, with random realized counts.
+Only the observation mechanism varies, so every setting has the same true RD,
+\(\psi=E(m_1-m_0)\approx0.118\).
+All finite extreme estimates are retained.
+
+# Where did the problem first appear
+
+Compare the original four methods on 200 paired datasets in each of the six Group 1 settings:
+
+```{r original, results='asis'}
+group1_table(tables$original, caption = "Group 1 RMSE; 200 finite estimates per method and setting.",
+  note = "All methods have 200 successful point estimates and 200 valid intervals per setting (1,200 distinct datasets).")
+```
+
+**!** Higher heterogeneity sharply increased error at \(n=500\), with little
+change from EEM and particularly large errors for Kennedy ratio GAM.
+
+\newpage
+
+# How much of the error enters through the final score
+
+Hold the fitted pseudo-outcome q fixed and replace final kappa and/or its conditional
+mean h, with the all-oracle estimator as a benchmark:
+\[
+\widehat q_a=\widehat m_a(X)+
+\frac{\mathbf1(A=a)}{\widehat g_a(X)}\{Y-\widehat m_a(X)\},
+\]
+\[
+\widehat S_a=\widehat h_a(X,Y)+\frac{R}{\widehat\kappa(X,Y)}
+(\widehat q_a-\widehat h_a(X,Y)),\qquad
+\widehat\psi=\frac1n\sum_i(\widehat S_{1i}-\widehat S_{0i}).
+\]
+
+```{r score, results='asis'}
+group1_table(tables$score, caption = "n = 500; RMSE (MCSE); 200 finite estimates per version and s.",
+  note = paste0("At s = 3, one replicate (e03_r0116) accounts for ",
+    percent(value("score",3,"baseline","top1_squared_error_fraction")),
+    " of baseline squared error; detailed traces and top-five sensitivities are in the appendix."))
+```
+
+**!** Correcting final kappa reduced RMSE more than correcting h alone,
+but neither removed the error remaining in the fitted upstream nuisances.
+
+# Does kappa also matter during training
+
+Compare observation probabilities used in training and scoring; version D estimates
+whether exposure is observed using `R ~ X1 + Y`.
+
+```{r training, results='asis'}
+group1_table(tables$training, caption = "n = 500; RMSE; 200 finite estimates per version and s.",
+  note = paste0("C minus B paired MSE: s = 5, ",effect("training",5,"C_minus_B"),
+    "; s = 1, ",effect("training",1,"C_minus_B",5),"; 200 pairs each."))
+```
+
+**!** C versus B isolates a modest, imprecise additional benefit from
+correcting training weights and refitting downstream models when final kappa is already true.
+
+\newpage
+
+# With true kappa supplied, is g or m more important
+
+Starting from true kappa in training and scoring, replace g, m, or both and refit h
+for each replacement.
+
+```{r upstream, results='asis'}
+group1_table(tables$upstream, caption = "n = 500; RMSE and outside [-1,1] counts; 200 finite estimates per version and s.",
+  banner = "All rows: true kappa in training and scoring; baseline C",
+  note = paste0("At s = 5, true g minus true m paired MSE is ",effect("upstream",5,"C_g_minus_C_m"),
+    "; ",pair("upstream",5,"C_g_minus_C_m","smaller_error_n"),"/200 pairs (",
+    percent(pair("upstream",5,"C_g_minus_C_m","smaller_error_fraction")),") favor true g."))
+```
+
+For row 110 of `e05_r0180`, with observed \(A=1,Y=0\):
+\[
+q_1=m_1(1-1/g_1)\approx0.999(1-1/0.01)=-98.878\approx-99.
+\]
+
+```{r row110, results='asis'}
+group1_table(tables$row110, caption = "Row 110, e05_r0180 (n = 500); true kappa throughout.",
+  note = "Row RD / 500 is the signed two-arm score difference divided by 500; Full RD includes all rows. C_g and C_m replace g and m, respectively; C_gm replaces both.")
+```
+
+**!** Under true kappa, replacing g addressed more error than replacing m,
+both across the paired datasets and in this extreme observation.
+
+\newpage
+
+# Can a feasible model change improve DRCMD?
+
+Return to estimated kappa and change only the exposure model to `A ~ X1 + X2`,
+using \(1/\widehat\kappa\)-weighted logistic regression while reusing baseline kappa and m.
+
+```{r feasible, results='asis'}
+group1_table(tables$feasible, caption = "n = 500; bias and RMSE (MCSE); 200 attempts per method and s.",
+  banner = "DRCMD rows: estimated kappa in training and scoring",
+  note = "A is the original ordinary DRCMD baseline. Outside counts RDs beyond [-1,1]; failures are nonfinite point estimates. Finite fits with convergence warnings remain included. Kennedy uses the same datasets.")
+```
+
+```{r propensity, results='asis'}
+group1_table(tables$propensity, caption = "Held-out propensity accuracy; 200 datasets per setting and learner.",
+  note = "g RMSE uses 100,000 rows per setting; cutoff hits are at 0.01 or 0.99 among rows with true g1 in [0.4,0.6].")
+```
+**Cutoff** 	After prediction, \(\hat g_1\) is bounded between 0.01 and 0.99. A prediction of \(0.003\) is set to \(0.01\), and a prediction of \(0.997\) is set to \(0.99\). 
+A cutoff hit means the prediction ends up at either boundary.
+
+**Eligible** 	For the cutoff-hit count, we look only at held-out rows whose true \(g_1\) is between 0.4 and 0.6. We chose these rows to see how often the model predicts an extreme probability when the truth is close to 0.5.
+ The propensity RMSE uses all held-out rows.
+
+**!** The logistic propensity improved prediction and reduced the
+upper tail of RD error.
+```{r quantiles, results='asis'}
+group1_table(tables$quantiles, caption = "Absolute RD error at n = 500, s = 5; all 200 paired datasets.",
+  note = paste0("Logistic minus GAM paired MSE: ",effect("feasible",5,NULL),
+    "; ",pair("feasible",5,NULL,"smaller_error_n"),"/200 pairs (",
+    percent(pair("feasible",5,NULL,"smaller_error_fraction")),") have smaller absolute error."))
+```
+
+
+
+\newpage
+\appendix
+\setcounter{table}{0}
+\renewcommand{\thetable}{A\arabic{table}}
+
+# Technical details and sensitivity analyses
+
+## Calibration and implementation
+
+Writing \(p(X)=g_1(X)m_1(X)+\{1-g_1(X)\}m_0(X)\), the population calibration solves
+\[
+E_X\!\left[(1-p(X))\operatorname{expit}(c_s+0.4sX_1)
+ +p(X)\operatorname{expit}\{c_s+s(0.4X_1+0.2)\}\right]=0.20.
+\]
+The saved calculation sums exactly over binary A and Y and uses 80-point
+Gauss--Legendre quadrature per covariate. For \(s=1,3,5\), the fixed intercepts are
+`r paste(fmt(data$settings$c[match(c(1,3,5),data$settings$level)],9),collapse=", ")`.
+The population arm risks are approximately 0.382064206489028 and 0.5; only
+observation probabilities change across Group 1, leaving the true RD unchanged.
+Intercepts are never recalibrated within a replicate.
+
+Kennedy ratio GAM estimates m as the unbounded ratio of Gaussian GAM fits for beta
+and gamma. Kennedy direct GAM shares its observation, imputation and gamma fits
+but uses arm-specific, lambda-weighted quasibinomial logit GAMs for m. All DRCMD
+fits use version 0.1.0, commit `76dc26abdb921025a2710b2826e96efe9b9df800`, and
+SuperLearner 2.0-40 with `SL.gam` backed by gam 1.22-4 (`deg.gam=2`, `cts.num=4`).
+There are five shared outer folds; DRCMD uses five internal CV folds, cutoff 0.01,
+`tml=FALSE`, and the native arm difference `psi_hat_ate`. EEM changes only
+`eem_ind` in the original fourth method; all follow-ups disable it. Kennedy direct
+m uses the GAM wrapper without an additional CV layer.
+
+Ordinary DRCMD fits g and m with training weights \(R/\widehat\kappa\), centers q
+by the mean predicted arm risk over all outer training rows, then fits Gaussian h
+regressions using R weights. The final scores use the equivalent centered native
+arithmetic. Exact h for the **fitted** pseudo-outcome is
+\[
+h_a^{\mathrm{fit}}(X,Y)=\widehat m_a(X)+
+\frac{\lambda_a^{\mathrm{true}}(X,Y)}{\widehat g_a(X)}\{Y-\widehat m_a(X)\},
+\]
+with \(\lambda_a^{\mathrm{true}}=P(A=a\mid X,Y)\) obtained by Bayes' rule.
+This holds fitted m and g fixed; all-oracle instead uses true m, g, kappa and exact h.
+C_gm still estimates h. True kappa and g are inside the original [0.01,0.99]
+bounds here; all-oracle uses untruncated true functions. Final RDs are never clipped,
+and missing exposure residuals are evaluated safely without hidden exposure labels.
+
+The feasible logistic-g comparison reuses the original fitted kappa and m,
+datasets, seeds, outer folds and applicable internal splits. Its observed-exposure
+GLMs receive the verified inverse-observation weights. Changing g rebuilds q
+and refits h, while leaving the centering constants (which depend on m) unchanged.
+All 400 point estimates and intervals were finite, but nine of 12,000 logistic
+subfits reported nonconvergence: two full outer-training fits and seven inner-CV
+fits across `e05_r0013` and `e05_r0195`. These finite results are retained;
+unused direct-contrast regression warnings are recorded separately.
+
+## Extreme-replicate and top-five sensitivity results
+
+At \(n=500,s=3\), `e03_r0116` accounts for
+`r percent(value("score",3,"baseline","top1_squared_error_fraction"))` of baseline
+squared error; its estimate responds to final-score substitutions as follows.
+
+```{r extreme-appendix, results='asis'}
+group1_table(extreme_table, caption = "e03_r0116: the same dataset under final-score replacements (n = 500, s = 3).")
+```
+
+The paired MSE change is the first version's squared error minus the stated
+reference's squared error; negative favors the first. MCSE is the SD of the paired
+changes divided by the square root of the pair count. All primary comparisons
+retain 200 pairs; the 195-pair columns exclude five only as sensitivity analyses.
+Shares above 100% indicate that the remaining pairs offset some of the gain.
+
+```{r score-sensitivity, results='asis'}
+group1_table(score_sensitivity, caption = "Final-score sensitivity, n = 500; paired MSE changes.",
+  banner = "Top-five reference: A, fully estimated ordinary DRCMD")
+```
+
+```{r training-sensitivity, results='asis'}
+group1_table(training_sensitivity, caption = "Training-weight sensitivity, n = 500; paired MSE changes.",
+  banner = "Top-five reference: A, fully estimated ordinary DRCMD")
+```
+
+The fitted logistic observation model D recovers
+`r percent((value("training",5,"A","rmse")^2-value("training",5,"D","rmse")^2)/(value("training",5,"A","rmse")^2-value("training",5,"C","rmse")^2))`
+of the observed A-to-C MSE reduction at \(s=5\), a descriptive rather than a precise
+population recovery rate. Mean upstream training-weight ESS changes only from
+`r fmt(data$training_ess$mean_ess[data$training_ess$s==5 & data$training_ess$version=="A"],2)`
+under A to
+`r fmt(data$training_ess$mean_ess[data$training_ess$s==5 & data$training_ess$version=="C"],2)`
+under C, across 1,000 folds each.
+
+```{r upstream-sensitivity, results='asis'}
+group1_table(upstream_sensitivity, caption = "Upstream replacement sensitivity, n = 500, s = 5; paired MSE changes.",
+  banner = "Top-five reference: C, with true kappa in training and scoring")
+```
+
+Thus true-g improvement persists beyond the largest C errors; the true-m-only
+aggregate improvement is concentrated in those extremes.
+
+```{r feasible-sensitivity, results='asis'}
+group1_table(feasible_sensitivity, caption = "Feasible propensity sensitivity, n = 500; paired MSE changes.",
+  banner = "Top-five reference: A, fully estimated ordinary DRCMD",
+  note = paste0("Smaller absolute error with logistic g: ",pair("feasible",1,NULL,"smaller_error_n"),
+    "/200 at s = 1 and ",pair("feasible",5,NULL,"smaller_error_n"),"/200 at s = 5."))
+```
+
+At \(s=5\), the other 195 pairs have RMSE
+`r fmt(pair("feasible",5,NULL,"baseline_rmse_without_top5"))` for GAM g versus
+`r fmt(pair("feasible",5,NULL,"modified_rmse_without_top5"))` for logistic g.
+The overall DRCMD-minus-Kennedy direct RMSE gap changes from
+`r fmt(value("feasible",5,"baseline","rmse")-value("feasible",5,"kennedy_direct","rmse"))`
+to `r fmt(value("feasible",5,"logistic_g","rmse")-value("feasible",5,"kennedy_direct","rmse"))`;
+this descriptive reversal does not establish a general ranking.
+
+## Full row-110 calculation
+
+For row 110 of `e05_r0180`, true \(g_1=0.3281085\), \(m_1=0.4769654\), and
+\(\kappa=0.01380719\). Under the true-kappa reference C, the arm-1 score divided
+by 500 is
+\[
+\frac{0.1409047+(-98.8775919-0.1409047)/0.01380719}{500}
+\approx `r fmt(trace_value("C",1,"arm_score_contribution"),5)`.
+\]
+The arm-0 contribution is `r fmt(trace_value("C",0,"arm_score_contribution"),5)`
+before subtraction, giving the row's RD contribution
+`r fmt(trace_value("C",1,"rd_contribution"),5)` and full replicate RD
+`r fmt(trace_value("C",1,"replicate_estimate"),5)`.
+
+The **feasible** baseline is different: fitted m1 is
+`r fmt(feasible_row("baseline","m1"),5)` and kappa is
+`r fmt(feasible_row("baseline","kappa"),5)`.
+Its logistic-g replacement changes g1 from 0.01 to
+`r fmt(feasible_row("logistic_g","g1"),5)`, q1 from
+`r fmt(feasible_row("baseline","q1"),3)` to `r fmt(feasible_row("logistic_g","q1"),3)`,
+the row contribution from `r fmt(feasible_row("baseline","row_rd_contribution"),3)`
+to `r fmt(feasible_row("logistic_g","row_rd_contribution"),3)`, and the full RD
+from `r fmt(feasible_row("baseline","estimate"),3)` to
+`r fmt(feasible_row("logistic_g","estimate"),3)`.
+This is a partial improvement, not a common-factor recovery percentage for the
+true-g experiment, which also uses true kappa and its refitted m.
+
+## Paired-error figure
+
+```{r paired-figure, fig.width=6.5, fig.height=3.3, fig.cap='Paired absolute RD errors, n = 500 and 80% population missingness; 200 pairs per panel. Below the diagonal favors logistic g. Logarithmic axes; orange marks the five largest original feasible-baseline errors. All pairs are retained.'}
+print(paired_plot$figure)
+```
+
+These finite-sample diagnostics do not establish persistent bias, universal
+superiority or valid inference under modified nuisance fitting; Monte Carlo
+uncertainty is especially important for tail-dominated summaries.
+
+\newpage
+
+## Inputs and reproduction
+
+Paths below are relative to the project root:
+
+- **O:** `results/drcmd_eem_v1/comparison/`
+- **S:** `diagnostics/drcmd_score_replacements/results/`
+- **T:** `diagnostics/drcmd_training_weights/results/`
+- **U:** `diagnostics/drcmd_upstream_oracles/results/`
+- **F:** `diagnostics/drcmd_feasible_logistic_g/results/`
+- **D:** `scenarios/01_observation_heterogeneity/`
+
+| Display or calculation | Saved inputs |
+|:--|:--|
+| Table 1: original four methods | O/summary.csv; O/replicates.csv (group 1) |
+| Setup and calibration | D/settings.csv |
+| Table 2: final-score replacements | S/summary.csv; S/replicates.csv |
+| Table 3: training and final kappa | T/summary.csv; T/replicates.csv |
+| Tables 4 and 5: upstream replacements and row 110 | U/summary.csv; U/replicates.csv; U/extreme_row_trace.csv |
+| Table 6: feasible fits and Kennedy context | F/summary.csv; F/replicates.csv |
+| Table 7: propensity predictions | F/propensity_summary.csv |
+| Table 8 and Figure 1: error quantiles and paired plot | F/paired_records.csv |
+| Table 8 paired MSE note | F/paired_mse.csv |
+| Table A1: e03_r0116 | S/replicates.csv |
+| Table A2: final-score sensitivities | S/paired_mse.csv; S/paired_squared_errors.csv |
+| Table A3: training sensitivities and ESS | T/paired_mse.csv; T/pair_records.csv; T/ess.csv |
+| Table A4: upstream sensitivities | U/paired_mse.csv; U/paired_records.csv |
+| Table A5: feasible sensitivities | F/paired_mse.csv; F/paired_records.csv |
+| Feasible row trace and convergence flags | F/row_traces.csv; F/logistic_models.csv |
+
+The original four-method report remains at
+`reports/Kennedy_DRCMD_Simulation_Report.pdf`; the four diagnostic PDFs and their
+`report.Rmd` sources remain in their existing diagnostic directories.
+The existing numerical checks recompute RMSEs, paired MSE changes and MCSEs,
+match repeated baselines and dataset/fold hashes, and verify row-110 arithmetic.
+Table 8 is calculated directly from the saved paired records using R's type-7
+quantiles and checked against the existing quantile calculation.
+Generated tables, figure exports, input hashes and checks are in
+`reports/Group1_DRCMD_Investigation_artifacts/`.
+
+Render from the project root in the existing R environment:
+
+```{r render-command, eval=FALSE, echo=TRUE}
+rmarkdown::render("reports/Group1_DRCMD_Investigation.Rmd")
+```
+
+```{r final-input-check, include=FALSE}
+stopifnot(identical(data$hashes, tools::md5sum(names(data$hashes))))
+writeLines(capture.output(sessionInfo()), file.path(output, "session_info.txt"))
+```

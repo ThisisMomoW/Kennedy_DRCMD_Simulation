@@ -1,0 +1,8 @@
+PASS: latest Group1_DRCMD_Investigation.Rmd rendered with R 4.4.0 Patched (2024-05-22 r86590).
+All 192 numerical checks passed; maximum discrepancy 1.421085e-13.
+All 24 saved-input MD5 hashes match; numerical/table CSVs are unchanged from the pre-sharing files.
+All numeric tokens extracted from the previous and refreshed PDFs agree.
+Eight PDF pages visually inspected: readable tables and equations, intact figure and captions, no clipped content.
+All 16 saved cross-report PDF-value checks passed; other source reports remain unchanged.
+Report hashes use repository-relative paths and identify the refreshed PDF and unchanged scientific sources.
+No simulations or nuisance models were run. Verified on 2026-12-11.

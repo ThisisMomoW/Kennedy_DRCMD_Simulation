@@ -1,0 +1,233 @@
+---
+title: "DRCMD: replacing the propensity and outcome nuisances"
+author: "Mo Wang"
+date: "December 8, 2026"
+output:
+  pdf_document:
+    number_sections: true
+    latex_engine: pdflatex
+  html_document:
+    toc: true
+fontsize: 10pt
+geometry: margin=1in
+params:
+  project_root: "../.."
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=FALSE,message=FALSE,warning=FALSE)
+root <- normalizePath(params$project_root)
+output <- file.path(root,"diagnostics/drcmd_upstream_oracles/results")
+summary <- read.csv(file.path(output,"summary.csv"))
+paired <- read.csv(file.path(output,"paired_mse.csv"))
+traces <- read.csv(file.path(output,"extreme_row_trace.csv"))
+extremes <- read.csv(file.path(output,"extreme_replicates.csv"))
+largest <- read.csv(file.path(output,"largest_C_rows.csv"))
+folds <- read.csv(file.path(output,"extreme_fold_trace.csv"))
+fmt <- function(x,digits=3) formatC(x,digits=digits,format="f")
+value <- function(s,version,column) summary[summary$s==s & summary$version==version,column]
+pair <- function(s,comparison,column) paired[paired$s==s & paired$comparison==comparison,column]
+effect <- function(s,comparison) paste0(sprintf("%.4g",pair(s,comparison,"mse_difference")),
+  " (MCSE ",sprintf("%.4g",pair(s,comparison,"mcse")),")")
+estimate <- function(key,version) extremes$estimate[extremes$key==key & extremes$version==version]
+stopifnot(nrow(summary)==10,nrow(paired)==8,all(summary$attempted==200))
+```
+
+# Design and verification
+
+We reuse the original Scenario 1 datasets at \(n=500\), \(s=1,5\), 80% population
+missingness and **200 attempted datasets per setting**. The true RD is
+0.117935793510971. The generating functions are
+
+$$
+\begin{aligned}
+g_1(X)&=\operatorname{expit}(0.4X_1-0.4X_2),\quad g_0=1-g_1,\\
+m_a(X)&=\operatorname{expit}(-0.5+0.5X_1+0.5X_2+0.5a),\\
+\kappa(X,Y)&=\operatorname{expit}\{c_s+s(0.4X_1+0.2Y)\}.
+\end{aligned}
+$$
+
+Here \(X_1,X_2\) are independent Uniform(-1,1), and only A is missing.
+All four versions use **true kappa for training and final scoring**.
+
+| Version | g | m | h |
+|:--|:--|:--|:--|
+| C | Fitted as in C | Fitted as in C | Existing ordinary GAM fit |
+| C_g | True | Identical to C | Refit ordinary GAM |
+| C_m | Identical to C | True | Refit ordinary GAM |
+| C_gm | True | True | Refit ordinary GAM |
+
+The pinned DRCMD commit is `76dc26abdb921025a2710b2826e96efe9b9df800`.
+EEM/TMLE remain disabled. We retain five outer folds, internal five-fold CV,
+`SL.gam` defaults and the 0.01 probability cutoff. True g and kappa are inside
+the cutoff bounds. Fitted g retains C's truncation; m, arm scores and RD estimates
+are not clipped.
+
+The original checkpoints lacked some training predictions, so a single C replay
+per dataset recovered them. **All 400 C estimates reproduced exactly**, with
+matching held-out nuisances, seeds and inner/outer splits. The unreplaced fitted
+component is then reused identically. Native package functions rebuild
+\(q_a=m_a+\mathbf1(A=a)(Y-m_a)/g_a\), recompute its training centering constant
+\(\operatorname{mean}_{\rm train}m_a(X)\), and regress the centered pseudo-outcome
+on \((X_1,X_2,Y)\) using Gaussian GAM and weights R. Each h fit uses the original
+inner split. The held-out arm score is equivalently
+
+$$
+h_a(X,Y)+\frac{R}{\kappa(X,Y)}\{q_a-h_a(X,Y)\},
+$$
+
+where h is uncentered. We retain the native centered arithmetic and arm-difference
+output, not the unused direct-contrast output. An independent score calculation
+agrees. Missing simulated exposure labels are never supplied to estimation.
+
+# Performance across the paired datasets
+
+There are **zero fit failures**: all four versions have 200 finite estimates in
+each setting. All finite extremes are retained. The reused **all-oracle** benchmark
+also knows the exact conditional mean h; **C_gm still estimates h**. Bias and RMSE
+use every finite estimate. Detailed Monte Carlo SEs are in `summary.csv`.
+
+```{r performance, results='asis'}
+table <- data.frame(s=summary$s,
+  Version=ifelse(summary$version=="oracle","All oracle",summary$version),
+  Bias=fmt(summary$bias),ESD=fmt(summary$empirical_sd),RMSE=fmt(summary$rmse),
+  Outside=summary$outside,Failures=summary$failures,Finite=summary$successful)
+knitr::kable(table,booktabs=TRUE,row.names=FALSE,
+  caption="All 200 attempts per setting. Outside counts RD estimates outside [-1,1].")
+```
+
+At \(s=5\), true g reduces RMSE from `r fmt(value(5,"C","rmse"))` to
+`r fmt(value(5,"C_g","rmse"))` and removes all 22 outside-range estimates in this
+sample. True m reduces RMSE to `r fmt(value(5,"C_m","rmse"))`, but leaves
+`r value(5,"C_m","outside")` estimates outside [-1,1]. Supplying both gives RMSE
+`r fmt(value(5,"C_gm","rmse"))`, compared with `r fmt(value(5,"oracle","rmse"))`
+for the all-oracle benchmark. The remaining difference includes the effect of
+estimating h; C_gm is not the all-oracle estimator.
+
+Each paired change is the **first version's squared error minus the second's**;
+negative favors the first. All denominators are 200. MCSE is the SD of the paired
+changes divided by the square root of 200.
+
+```{r paired, results='asis'}
+table <- data.frame(s=paired$s,Comparison=gsub("_minus_"," - ",paired$comparison),
+  Pairs=paired$paired_n,`MSE change`=sprintf("%.4g",paired$mse_difference),
+  MCSE=sprintf("%.4g",paired$mcse),
+  `Smaller error`=paste0(fmt(100*paired$smaller_error_fraction,1),"%"),
+  `C top-five share`=paste0(fmt(100*paired$top5_signed_share,1),"%"),check.names=FALSE)
+knitr::kable(table,booktabs=TRUE,row.names=FALSE,
+  caption="Paired comparisons and signed attribution to the same five largest C errors.")
+```
+
+The high-heterogeneity single-replacement contrast, C_g minus C_m, is
+`r effect(5,"C_g_minus_C_m")`, with approximate 95% Monte Carlo interval
+[`r fmt(pair(5,"C_g_minus_C_m","mc_lower"))`,
+`r fmt(pair(5,"C_g_minus_C_m","mc_upper"))`]. C_g has smaller absolute error
+in `r fmt(100*pair(5,"C_g_minus_C_m","smaller_error_fraction"),1)`% of pairs.
+This contrast distinguishes the single replacements more precisely than either
+contrast with the extreme-tailed reference C. The normal approximation remains
+an empirical Monte Carlo diagnostic, not proof of a universal ranking.
+
+The same five largest absolute C errors are used in every comparison within a
+setting. At \(s=5\), they supply `r fmt(100*pair(5,"C_g_minus_C","top5_signed_share"),1)`%
+of the C_g improvement and `r fmt(100*pair(5,"C_m_minus_C","top5_signed_share"),1)`%
+of the C_m improvement. A share above 100% means the remaining pairs offset some
+of the gain. Excluding those five **only as a diagnostic**, the remaining 195-pair
+changes are `r fmt(pair(5,"C_g_minus_C","remaining_mse_change"),4)` (MCSE
+`r fmt(pair(5,"C_g_minus_C","remaining_mcse"),4)`) for C_g and
+`r fmt(pair(5,"C_m_minus_C","remaining_mse_change"),4)` (MCSE
+`r fmt(pair(5,"C_m_minus_C","remaining_mcse"),4)`) for C_m. Thus the g improvement
+extends beyond the largest errors; the m-only aggregate improvement is driven
+by those extremes. At \(s=1\), effects are much smaller, and true m alone slightly
+increases sample RMSE.
+
+# The largest remaining C error
+
+The extreme is **e05_r0180**, with saved C RD
+`r sprintf("%.13f",estimate("e05_r0180","C"))`. Fold 1 contributes
+`r fmt(folds$contribution[folds$key=="e05_r0180" & folds$version=="C" & folds$fold==1],6)`
+to the sample mean. Row 110 alone contributes
+`r fmt(largest$C_contribution[largest$row==110],6)`; the next largest contributions
+are much smaller. The following table follows the **same five rows** under all
+four versions. Each entry is its signed RD score divided by 500.
+
+```{r five_rows, results='asis'}
+selected <- subset(traces,key=="e05_r0180" & arm==1)
+rows <- largest$row[order(largest$rank)]
+table <- data.frame(Row=rows)
+for(version in c("C","C_g","C_m","C_gm")) {
+  p <- selected[selected$version==version,]
+  table[[version]] <- fmt(p$rd_contribution[match(rows,p$row)],4)
+}
+total <- data.frame(Row="Total RD", C=fmt(estimate("e05_r0180","C"),4),
+  C_g=fmt(estimate("e05_r0180","C_g"),4), C_m=fmt(estimate("e05_r0180","C_m"),4),
+  C_gm=fmt(estimate("e05_r0180","C_gm"),4))
+knitr::kable(rbind(table,total),booktabs=TRUE,row.names=FALSE,
+  caption="Contributions of the largest C rows and the complete replicate estimate.")
+```
+
+Row 110 is observed with A=1,Y=0. True \(g_1=0.32811\), true \(m_1=0.47697\),
+and true \(\kappa=0.013807\). C instead has \(g_1=0.01\), \(m_1=0.99876\), and
+\(q_1=-98.87759\). This is a large outcome residual amplified by a severely
+underestimated propensity. Both arm calculations are shown below; RD contribution
+subtracts arm 0 from arm 1. Full-precision g,m,q,h,kappa and scores for **both arms
+of all five rows in every version** are in `extreme_row_trace.csv`.
+
+```{r row110, results='asis'}
+p <- subset(traces,key=="e05_r0180" & row==110)
+p <- p[order(match(p$version,c("C","C_g","C_m","C_gm")),p$arm),]
+table <- data.frame(Version=p$version,Arm=p$arm,g=fmt(p$g,4),m=fmt(p$m,4),
+  q=fmt(p$q),h=fmt(p$h),Kappa=fmt(p$kappa,5),
+  `Signed arm / n`=fmt(p$signed_arm_contribution),check.names=FALSE)
+knitr::kable(table,booktabs=TRUE,row.names=FALSE,
+  caption="Row 110, fold 1: uncentered h and signed arm contributions to RD.")
+```
+
+True g changes this replicate to `r fmt(estimate("e05_r0180","C_g"))`; true m alone
+gives `r fmt(estimate("e05_r0180","C_m"))`; both give
+`r fmt(estimate("e05_r0180","C_gm"))`. The matched all-oracle RD is
+`r fmt(estimate("e05_r0180","oracle"))`, which need not equal population truth
+in this one dataset. Refitting h is part of each intervention, so these changes
+include both the direct pseudo-outcome change and its consequences for h.
+
+Row 272 of **e05_r0087** shows the same pattern. It has observed A=1,Y=0 and true
+\(g_1\approx0.48687\). The arm-1 trace below includes the row's total RD contribution
+(both arms combined), along with the full replicate RD. The other arm is retained
+in the detailed CSV.
+
+```{r row272, results='asis'}
+p <- subset(traces,key=="e05_r0087" & row==272 & arm==1)
+p <- p[match(c("C","C_g","C_m","C_gm"),p$version),]
+table <- data.frame(Version=p$version,g1=fmt(p$g,4),m1=fmt(p$m,4),q1=fmt(p$q),
+  h1=fmt(p$h),Kappa=fmt(p$kappa,5),Contribution=fmt(p$rd_contribution),
+  RD=fmt(p$replicate_estimate))
+knitr::kable(table,booktabs=TRUE,row.names=FALSE,
+  caption="Row 272, fold 5 of e05_r0087, under each replacement.")
+```
+
+# Answers and the next practical test
+
+**Which replacement reduced error across the 200 replicates?** At \(s=5\), supplying
+both nuisances gives the lowest RMSE, but supplying **g alone** captures most of
+that reduction and is clearly the stronger single replacement in this paired
+sample. It improves absolute error in 74.5% of replicates versus C and retains an
+improvement after removing the five largest C errors diagnostically. True m alone
+reduces aggregate RMSE, but its benefit is concentrated in those extremes and it
+does not remove outside-range estimates. The paired MCSEs quantify substantial
+uncertainty, especially for comparisons against C.
+
+**Which replacement explained the most extreme case?** Again, **g is the dominant
+single component**: correcting it reduces e05_r0180 from -14.206 to -0.166, whereas
+correcting m alone leaves -6.398. The near-zero fitted propensity, together with
+a large outcome residual and a low true observation probability, creates the
+dominant score. The answers agree at the single-component level; the smaller
+additional gain from supplying both does not contradict that conclusion.
+
+One practical next test is to replace **only the propensity GAM with an
+R/estimated-kappa-weighted main-effects logistic regression of A on X1 and X2**
+(the package's weight-supporting `SL.glm` learner), leaving the other nuisance
+learners and splits fixed. That propensity-model form is correct in this DGP and
+reduces the functional flexibility of the unstable fit. This is a **proposal**:
+we have demonstrated gains using true g under true kappa, not gains from that
+estimated propensity model or from a fully feasible modified DRCMD pipeline.
+Estimated observation weights may still introduce instability. No new model
+comparison is launched by this report.

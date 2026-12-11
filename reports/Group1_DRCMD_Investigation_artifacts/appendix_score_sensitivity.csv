@@ -1,0 +1,5 @@
+"s","Comparison","All 200: MSE change (MCSE)","Top-five share","Other 195: change (MCSE)"
+1,"True final kappa vs A","-0.0041 (0.0024)","63.9%","-0.0015 (0.0005)"
+3,"True final kappa vs A","-1.4041 (1.3708)","98.4%","-0.0225 (0.0047)"
+5,"True final kappa vs A","-4.2146 (1.6889)","72.9%","-1.1728 (0.4512)"
+3,"Exact h vs A","-0.7782 (0.8601)","113.2%","0.1053 (0.0833)"

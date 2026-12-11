@@ -1,0 +1,7 @@
+PASS: only eem_ind changes in the exported package call.
+PASS: one fixed existing replicate per scenario, original data/seed/folds match.
+PASS: 5 EEM calls and 0 ordinary augmentation/TMLE calls per verified fit.
+PASS: Gaussian GAM EEM fits use the native weights and internal CV settings.
+PASS: original three checkpoint hashes and all estimate/SE/CI values preserved.
+PASS: four methods in separate outputs; failure denominators and paired MSE checked.
+Only the three verification EEM attempts were requested here; no full jobs submitted.

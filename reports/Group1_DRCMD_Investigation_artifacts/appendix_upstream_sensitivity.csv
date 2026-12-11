@@ -1,0 +1,4 @@
+"s","Comparison","All 200: MSE change (MCSE)","Top-five share","Other 195: change (MCSE)"
+5,"True g vs C","-1.7958 (1.0456)","79.7%","-0.3743 (0.0848)"
+5,"True m vs C","-0.9845 (0.8334)","111.6%","0.1167 (0.1009)"
+5,"True g vs true m","-0.8113 (0.2578)","41.0%","-0.4909 (0.1249)"

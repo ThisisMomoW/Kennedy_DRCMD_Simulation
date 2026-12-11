@@ -1,0 +1,426 @@
+                    Group 1: understanding instability in DRCMD
+
+                                                    Mo Wang
+
+                                               December 9, 2026
+
+
+Overview. At n = 500 in Group 1, increasing exposure-observation heterogeneity produced large, tail-
+dominated errors in ordinary DRCMD. A fully feasible weighted logistic propensity reduced RMSE at s = 5
+from 2.575 to 1.136, mainly by reducing extreme errors.
+DGP. With independent X1 , X2 ∼ Uniform(−1, 1),
+
+                                    logit g1 (X) = 0.4X1 − 0.4X2 ,
+                                   logit ma (X) = −0.5 + 0.5X1 + 0.5X2 + 0.5a,
+                                 logit κs (X, Y ) = cs + s(0.4X1 + 0.2Y ).
+
+Here g1 = P (A = 1 | X), ma = P (Y = 1 | A = a, X), and R = 1 means exposure observed, with
+κs = P (R = 1 | X, Y ). Only A is missing; X and Y are fully observed. Each fixed cs gives 80% population
+missingness, with random realized counts. Only the observation mechanism varies, so every setting has
+the same true RD, ψ = E(m1 − m0 ) ≈ 0.118. All finite extreme estimates are retained.
+
+
+1     Where did the problem first appear
+Compare the original four methods on 200 paired datasets in each of the six Group 1 settings:
+
+
+                     Table 1: Group 1 RMSE; 200 finite estimates per method and setting.
+
+            n   s    Kennedy ratio GAM      Kennedy direct GAM       Ordinary DRCMD        DRCMD + EEM
+         500    1    1.067                  0.207                    0.133                 0.133
+         500    3    1.927                  0.383                    1.242                 1.275
+         500    5    7.450                  1.342                    2.575                 2.581
+        1000    1    0.299                  0.150                    0.080                 0.080
+        1000    3    0.097                  0.106                    0.114                 0.114
+        1000    5    0.401                  0.212                    0.246                 0.256
+All methods have 200 successful point estimates and 200 valid intervals per setting (1,200 distinct datasets).
+
+
+! Higher heterogeneity sharply increased error at n = 500, with little change from EEM and particularly
+large errors for Kennedy ratio GAM.
+
+
+
+
+                                                          1
+2     How much of the error enters through the final score
+Hold the fitted pseudo-outcome q fixed and replace final kappa and/or its conditional mean h, with the
+all-oracle estimator as a benchmark:
+                                                            1(A = a)
+                                        qˆ︁a = m
+                                               ˆ︁ a (X) +                  ˆ︁ a (X)},
+                                                                      {Y − m
+                                                             gˆ︁a (X)
+
+                                              R                                     1   ∑︂
+                     Sˆ︁a = ˆ︁
+                            ha (X, Y ) +           (ˆ︁   ha (X, Y )),
+                                                    qa − ˆ︁                   ψˆ︁ =       (Sˆ︁1i − Sˆ︁0i ).
+                                           κ(X,
+                                           ˆ︁   Y)                                  n     i
+
+
+
+
+                  Table 2: n = 500; RMSE (MCSE); 200 finite estimates per version and s.
+
+                  Version                               s=1                s=3                s=5
+                  Fully estimated DRCMD                 0.133 (0.013)      1.242 (0.577)      2.575 (0.477)
+                  True final kappa only                 0.117 (0.006)      0.370 (0.093)      1.554 (0.374)
+                  Exact h of fitted q only              0.124 (0.009)      0.874 (0.333)      1.686 (0.253)
+                  Both final replacements               0.111 (0.007)      0.305 (0.059)      1.159 (0.174)
+                  All oracle: true kappa, g, m, h       0.104 (0.006)      0.109 (0.006)      0.147 (0.007)
+At s = 3, one replicate (e03_r0116) accounts for 93.0% of baseline squared error; detailed traces and top-five
+sensitivities are in the appendix.
+
+
+! Correcting final kappa reduced RMSE more than correcting h alone, but neither removed the error
+remaining in the fitted upstream nuisances.
+
+
+3     Does kappa also matter during training
+Compare observation probabilities used in training and scoring; version D estimates whether exposure is
+observed using R ~ X1 + Y.
+
+
+                       Table 3: n = 500; RMSE; 200 finite estimates per version and s.
+
+           Version                         Training kappa       Final kappa       RMSE, s = 1         RMSE, s = 5
+           A: fully estimated              Fitted GAM           Fitted GAM        0.133               2.575
+           B: final oracle                 Fitted GAM           True              0.117               1.554
+           C: training + final oracle      True                 True              0.116               1.354
+           D: logistic kappa               Fitted logistic      Fitted logistic   0.119               2.314
+C minus B paired MSE: s = 5, -0.581 (MCSE 0.426); s = 1, -0.00022 (MCSE 0.00039); 200 pairs each.
+
+
+! C versus B isolates a modest, imprecise additional benefit from correcting training weights and refitting
+downstream models when final kappa is already true.
+
+
+
+
+                                                               2
+4    With true kappa supplied, is g or m more important
+Starting from true kappa in training and scoring, replace g, m, or both and refit h for each replacement.
+
+
+         Table 4: n = 500; RMSE and outside [-1,1] counts; 200 finite estimates per version and s.
+
+     All rows: true kappa in training and scoring; baseline C
+     Version                       h            RMSE, s = 1       Outside, s = 1     RMSE, s = 5       Outside, s = 5
+     C: baseline (fitted g, m)     Estimated    0.116                           0    1.354                        22
+     C_g: true g, fitted m         Estimated    0.107                           0    0.196                         0
+     C_m: fitted g, true m         Estimated    0.119                           0    0.922                        25
+     C_gm: true g and m            Estimated    0.106                           0    0.174                         0
+     All oracle: exact h also      Exact        0.104                           0    0.147                         0
+At s = 5, true g minus true m paired MSE is -0.811 (MCSE 0.258); 152/200 pairs (76.0%) favor true g.
+
+
+For row 110 of e05_r0180, with observed A = 1, Y = 0:
+
+                           q1 = m1 (1 − 1/g1 ) ≈ 0.999(1 − 1/0.01) = −98.878 ≈ −99.
+
+
+
+                      Table 5: Row 110, e05_r0180 (n = 500); true kappa throughout.
+
+                   Version       g1        m1           q1        h1       Row RD / 500      Full RD
+                   C             0.01000   0.99876      -98.878   0.141    -14.443           -14.206
+                   C_g           0.32811   0.99876      -2.045    0.137    -0.404            -0.166
+                   C_m           0.01000   0.47697      -47.220   -0.492   -6.797            -6.398
+                   C_gm          0.32811   0.47697      -0.977    -0.503   -0.032            0.183
+Row RD / 500 is the signed two-arm score difference divided by 500; Full RD includes all rows. C_g and C_m
+replace g and m, respectively; C_gm replaces both.
+
+
+! Under true kappa, replacing g addressed more error than replacing m, both across the paired datasets and
+in this extreme observation.
+
+
+
+
+                                                              3
+5     Can a feasible model change improve DRCMD?
+Return to estimated kappa and change only the exposure model to A ~ X1 + X2, using 1/ˆ︁
+                                                                                     κ-weighted logistic
+regression while reusing baseline kappa and m.
+
+
+                Table 6: n = 500; bias and RMSE (MCSE); 200 attempts per method and s.
+
+            DRCMD rows: estimated kappa in training and scoring
+            s   Method                              Bias (MCSE)      RMSE (MCSE)         Outside    Failures
+            1   A: ordinary DRCMD (GAM g)           -0.012 (0.009)   0.133 (0.013)              0         0
+            1   DRCMD: logistic g                   -0.008 (0.008)   0.114 (0.006)              0         0
+            1   Kennedy direct GAM                  -0.024 (0.015)   0.207 (0.038)              2         0
+            5   A: ordinary DRCMD (GAM g)           -0.106 (0.182)   2.575 (0.477)             33         0
+            5   DRCMD: logistic g                   -0.119 (0.080)   1.136 (0.264)             11         0
+            5   Kennedy direct GAM                  -0.138 (0.095)   1.342 (0.376)              9         0
+A is the original ordinary DRCMD baseline. Outside counts RDs beyond [-1,1]; failures are nonfinite point
+estimates. Finite fits with convergence warnings remain included. Kennedy uses the same datasets.
+
+
+
+                Table 7: Held-out propensity accuracy; 200 datasets per setting and learner.
+
+                         s   Propensity learner    g RMSE      Cutoff hits / eligible   Percent
+                         1   Weighted GAM          0.118       0 / 75640                0.00
+                         1   Weighted logistic     0.101       0 / 75640                0.00
+                         5   Weighted GAM          0.188       629 / 75517              0.83
+                         5   Weighted logistic     0.165       160 / 75517              0.21
+g RMSE uses 100,000 rows per setting; cutoff hits are at 0.01 or 0.99 among rows with true g1 in [0.4,0.6].
+
+
+Cutoff After prediction, ĝ1 is bounded between 0.01 and 0.99. A prediction of 0.003 is set to 0.01, and a
+prediction of 0.997 is set to 0.99. A cutoff hit means the prediction ends up at either boundary.
+Eligible For the cutoff-hit count, we look only at held-out rows whose true g1 is between 0.4 and 0.6. We
+chose these rows to see how often the model predicts an extreme probability when the truth is close to 0.5.
+The propensity RMSE uses all held-out rows.
+! The logistic propensity improved prediction and reduced the upper tail of RD error.
+
+
+                   Table 8: Absolute RD error at n = 500, s = 5; all 200 paired datasets.
+
+                              Quantile            GAM propensity     Logistic propensity
+                              Median              0.244              0.234
+                              95th percentile     3.721              0.983
+                              99th percentile     13.848             4.626
+Logistic minus GAM paired MSE: -5.340 (MCSE 1.943); 126/200 pairs (63.0%) have smaller absolute error.
+
+
+
+
+                                                           4
+A     Technical details and sensitivity analyses
+
+A.1     Calibration and implementation
+
+Writing p(X) = g1 (X)m1 (X) + {1 − g1 (X)}m0 (X), the population calibration solves
+
+                EX [(1 − p(X)) expit(cs + 0.4sX1 ) + p(X) expit{cs + s(0.4X1 + 0.2)}] = 0.20.
+
+The saved calculation sums exactly over binary A and Y and uses 80-point Gauss–Legendre quadrature per
+covariate. For s = 1, 3, 5, the fixed intercepts are -1.495412841, -1.831159334, -2.292373277. The population
+arm risks are approximately 0.382064206489028 and 0.5; only observation probabilities change across Group
+1, leaving the true RD unchanged. Intercepts are never recalibrated within a replicate.
+Kennedy ratio GAM estimates m as the unbounded ratio of Gaussian GAM fits for beta and
+gamma. Kennedy direct GAM shares its observation, imputation and gamma fits but uses arm-
+specific, lambda-weighted quasibinomial logit GAMs for m. All DRCMD fits use version 0.1.0, commit
+76dc26abdb921025a2710b2826e96efe9b9df800, and SuperLearner 2.0-40 with SL.gam backed by gam
+1.22-4 (deg.gam=2, cts.num=4). There are five shared outer folds; DRCMD uses five internal CV folds,
+cutoff 0.01, tml=FALSE, and the native arm difference psi_hat_ate. EEM changes only eem_ind in the
+original fourth method; all follow-ups disable it. Kennedy direct m uses the GAM wrapper without an
+additional CV layer.
+Ordinary DRCMD fits g and m with training weights R/ˆ︁      κ, centers q by the mean predicted arm risk over
+all outer training rows, then fits Gaussian h regressions using R weights. The final scores use the equivalent
+centered native arithmetic. Exact h for the fitted pseudo-outcome is
+
+                                                         a (X, Y )
+                                                        λtrue
+                               a (X, Y ) = m
+                              hfit         ˆ︁ a (X) +                    ˆ︁ a (X)},
+                                                                    {Y − m
+                                                           gˆ︁a (X)
+
+with λtrue
+      a    = P (A = a | X, Y ) obtained by Bayes’ rule. This holds fitted m and g fixed; all-oracle instead uses
+true m, g, kappa and exact h. C_gm still estimates h. True kappa and g are inside the original [0.01,0.99]
+bounds here; all-oracle uses untruncated true functions. Final RDs are never clipped, and missing exposure
+residuals are evaluated safely without hidden exposure labels.
+The feasible logistic-g comparison reuses the original fitted kappa and m, datasets, seeds, outer folds and ap-
+plicable internal splits. Its observed-exposure GLMs receive the verified inverse-observation weights. Chang-
+ing g rebuilds q and refits h, while leaving the centering constants (which depend on m) unchanged. All 400
+point estimates and intervals were finite, but nine of 12,000 logistic subfits reported nonconvergence: two
+full outer-training fits and seven inner-CV fits across e05_r0013 and e05_r0195. These finite results are
+retained; unused direct-contrast regression warnings are recorded separately.
+
+
+A.2     Extreme-replicate and top-five sensitivity results
+
+At n = 500, s = 3, e03_r0116 accounts for 93.0% of baseline squared error; its estimate responds to final-
+score substitutions as follows.
+
+
+         Table A1: e03_r0116: the same dataset under final-score replacements (n = 500, s = 3).
+
+                                      Version                      RD
+                                      Fully estimated DRCMD        -16.8098
+                                      True final kappa             -3.4008
+                                      Exact h of fitted q          -10.6247
+                                      Both final replacements      -2.3057
+                                      All oracle                   0.0688
+
+
+
+                                                         5
+The paired MSE change is the first version’s squared error minus the stated reference’s squared error; negative
+favors the first. MCSE is the SD of the paired changes divided by the square root of the pair count. All
+primary comparisons retain 200 pairs; the 195-pair columns exclude five only as sensitivity analyses. Shares
+above 100% indicate that the remaining pairs offset some of the gain.
+
+
+                            Table A2: Final-score sensitivity, n = 500; paired MSE changes.
+
+    Top-five reference: A, fully estimated ordinary DRCMD
+    s        Comparison                All 200: MSE change (MCSE)     Top-five share     Other 195: change (MCSE)
+    1        True final kappa vs A     -0.0041 (0.0024)               63.9%              -0.0015 (0.0005)
+    3        True final kappa vs A     -1.4041 (1.3708)               98.4%              -0.0225 (0.0047)
+    5        True final kappa vs A     -4.2146 (1.6889)               72.9%              -1.1728 (0.4512)
+    3        Exact h vs A              -0.7782 (0.8601)               113.2%             0.1053 (0.0833)
+
+
+
+
+                          Table A3: Training-weight sensitivity, n = 500; paired MSE changes.
+
+    Top-five reference: A, fully estimated ordinary DRCMD
+    s        Comparison                All 200: MSE change (MCSE)     Top-five share     Other 195: change (MCSE)
+    1        C vs B                    -0.0002 (0.0004)               165.3%             0.0001 (0.0002)
+    5        C vs B                    -0.5814 (0.4255)               88.4%              -0.0691 (0.0828)
+    5        Logistic kappa D vs A     -1.2743 (1.3650)               85.0%              -0.1957 (0.3033)
+    5        Logistic kappa D vs C     3.5217 (1.7131)                71.0%              1.0462 (0.6112)
+
+
+The fitted logistic observation model D recovers 26.6% of the observed A-to-C MSE reduction at s = 5, a
+descriptive rather than a precise population recovery rate. Mean upstream training-weight ESS changes only
+from 30.26 under A to 30.85 under C, across 1,000 folds each.
+
+
+                 Table A4: Upstream replacement sensitivity, n = 500, s = 5; paired MSE changes.
+
+         Top-five reference: C, with true kappa in training and scoring
+         s     Comparison            All 200: MSE change (MCSE)     Top-five share     Other 195: change (MCSE)
+         5     True g vs C           -1.7958 (1.0456)               79.7%              -0.3743 (0.0848)
+         5     True m vs C           -0.9845 (0.8334)               111.6%             0.1167 (0.1009)
+         5     True g vs true m      -0.8113 (0.2578)               41.0%              -0.4909 (0.1249)
+
+
+Thus true-g improvement persists beyond the largest C errors; the true-m-only aggregate improvement is
+concentrated in those extremes.
+
+                      Table A5: Feasible propensity sensitivity, n = 500; paired MSE changes.
+
+     Top-five reference: A, fully estimated ordinary DRCMD
+     s       Comparison               All 200: MSE change (MCSE)     Top-five share     Other 195: change (MCSE)
+     1       Logistic g vs GAM g      -0.0047 (0.0031)               73.0%              -0.0013 (0.0005)
+     5       Logistic g vs GAM g      -5.3399 (1.9431)               72.1%              -1.5272 (0.5769)
+Smaller absolute error with logistic g: 118/200 at s = 1 and 126/200 at s = 5.
+
+
+
+
+                                                           6
+At s = 5, the other 195 pairs have RMSE 1.347 for GAM g versus 0.535 for logistic g. The overall DRCMD-
+minus-Kennedy direct RMSE gap changes from 1.233 to -0.206; this descriptive reversal does not establish
+a general ranking.
+
+
+A.3                                           Full row-110 calculation
+
+For row 110 of e05_r0180, true g1 = 0.3281085, m1 = 0.4769654, and κ = 0.01380719. Under the true-kappa
+reference C, the arm-1 score divided by 500 is
+
+                                                           0.1409047 + (−98.8775919 − 0.1409047)/0.01380719
+                                                                                                            ≈ −14.34275.
+                                                                                 500
+The arm-0 contribution is 0.10031 before subtraction, giving the row’s RD contribution -14.44306 and full
+replicate RD -14.20636.
+The feasible baseline is different: fitted m1 is 0.99936 and kappa is 0.01287. Its logistic-g replacement
+changes g1 from 0.01 to 0.01732, q1 from -98.937 to -56.714, the row contribution from -15.512 to -8.954, and
+the full RD from -15.169 to -8.709. This is a partial improvement, not a common-factor recovery percentage
+for the true-g experiment, which also uses true kappa and its refitted m.
+
+
+A.4                                           Paired-error figure
+
+                                                                     s: 1                                                                        s: 5
+                                          1e+00
+ Absolute RD error: logistic propensity
+
+
+
+
+                                                                                                          1e+01
+
+                                          1e−01
+                                                                                                          1e+00
+
+
+                                          1e−02
+                                                                                                          1e−01
+
+
+                                          1e−03
+                                                                                                          1e−02
+
+
+                                          1e−04
+                                                                                                          1e−03
+
+
+
+                                                   1e−04     1e−03      1e−02        1e−01       1e+00                 1e−03        1e−02        1e−01   1e+00   1e+01
+                                                                                Absolute RD error: original GAM propensity
+
+                                                                                  Other paired datasets           Five largest baseline errors
+
+
+Figure 1: Paired absolute RD errors, n = 500 and 80% population missingness; 200 pairs per panel. Below
+the diagonal favors logistic g. Logarithmic axes; orange marks the five largest original feasible-baseline errors.
+All pairs are retained.
+
+
+These finite-sample diagnostics do not establish persistent bias, universal superiority or valid inference under
+modified nuisance fitting; Monte Carlo uncertainty is especially important for tail-dominated summaries.
+
+
+
+
+                                                                                                    7
+A.5    Inputs and reproduction
+
+Paths below are relative to the project root:
+
+  • O: results/drcmd_eem_v1/comparison/
+  • S: diagnostics/drcmd_score_replacements/results/
+  • T: diagnostics/drcmd_training_weights/results/
+  • U: diagnostics/drcmd_upstream_oracles/results/
+  • F: diagnostics/drcmd_feasible_logistic_g/results/
+  • D: scenarios/01_observation_heterogeneity/
+
+
+Display or calculation                                  Saved inputs
+Table 1: original four methods                          O/summary.csv; O/replicates.csv (group 1)
+Setup and calibration                                   D/settings.csv
+Table 2: final-score replacements                       S/summary.csv; S/replicates.csv
+Table 3: training and final kappa                       T/summary.csv; T/replicates.csv
+Tables 4 and 5: upstream replacements and row 110       U/summary.csv; U/replicates.csv;
+                                                        U/extreme_row_trace.csv
+Table 6: feasible fits and Kennedy context              F/summary.csv; F/replicates.csv
+Table 7: propensity predictions                         F/propensity_summary.csv
+Table 8 and Figure 1: error quantiles and paired        F/paired_records.csv
+plot
+Table 8 paired MSE note                                 F/paired_mse.csv
+Table A1: e03_r0116                                     S/replicates.csv
+Table A2: final-score sensitivities                     S/paired_mse.csv; S/paired_squared_errors.csv
+Table A3: training sensitivities and ESS                T/paired_mse.csv; T/pair_records.csv; T/ess.csv
+Table A4: upstream sensitivities                        U/paired_mse.csv; U/paired_records.csv
+Table A5: feasible sensitivities                        F/paired_mse.csv; F/paired_records.csv
+Feasible row trace and convergence flags                F/row_traces.csv; F/logistic_models.csv
+
+
+The original four-method report remains at reports/Kennedy_DRCMD_Simulation_Report.pdf; the four
+diagnostic PDFs and their report.Rmd sources remain in their existing diagnostic directories. The exist-
+ing numerical checks recompute RMSEs, paired MSE changes and MCSEs, match repeated baselines and
+dataset/fold hashes, and verify row-110 arithmetic. Table 8 is calculated directly from the saved paired
+records using R’s type-7 quantiles and checked against the existing quantile calculation. Generated tables,
+figure exports, input hashes and checks are in reports/Group1_DRCMD_Investigation_artifacts/.
+Render from the project root in the existing R environment:
+
+rmarkdown::render("reports/Group1_DRCMD_Investigation.Rmd")
+
+
+
+
+                                                    8
+

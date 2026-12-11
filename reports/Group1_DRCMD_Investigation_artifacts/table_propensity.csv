@@ -1,0 +1,5 @@
+"s","Propensity learner","g RMSE","Cutoff hits / eligible","Percent"
+1,"Weighted GAM","0.118","0 / 75640","0.00"
+1,"Weighted logistic","0.101","0 / 75640","0.00"
+5,"Weighted GAM","0.188","629 / 75517","0.83"
+5,"Weighted logistic","0.165","160 / 75517","0.21"

@@ -17,25 +17,43 @@ params:
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo=FALSE,message=FALSE,warning=FALSE,fig.align='center',fig.pos='ht',fig.width=7,fig.height=4.2,dev='pdf',out.width='100%')
-root<-normalizePath(params$project_root,mustWork=TRUE)
-source(file.path(root,'reports/support_eem.R'));report<-read_report_data(root)
-fmt<-function(x,digits=3)formatC(x,digits=digits,format='f')
-cell<-function(id,method,field='rmse')report_cell(report,id,method,field)
-plots<-lapply(1:3,function(g)report_scenario_plot(report,g))
-for(g in 1:3){
- p<-file.path(root,'results/drcmd_eem_v1/report',paste0('scenario_',g));dir.create(dirname(p),recursive=TRUE,showWarnings=FALSE)
- ggplot2::ggsave(paste0(p,'.pdf'),plots[[g]],width=7,height=4.2)
- ggplot2::ggsave(paste0(p,'.png'),plots[[g]],width=7,height=4.2,dpi=320)
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE, fig.align = "center",
+  fig.pos = "ht", fig.width = 7, fig.height = 4.2, dev = "pdf", out.width = "100%"
+)
+root <- normalizePath(params$project_root, mustWork = TRUE)
+source(file.path(root, "reports/support_eem.R"))
+report <- read_report_data(root)
+fmt <- function(x, digits = 3) formatC(x, digits = digits, format = "f")
+cell <- function(id, method, field = "rmse") report_cell(report, id, method, field)
+plots <- lapply(1:3, function(g) report_scenario_plot(report, g))
+for (g in 1:3) {
+  p <- file.path(root, "results/drcmd_eem_v1/report", paste0("scenario_", g))
+  dir.create(dirname(p), recursive = TRUE, showWarnings = FALSE)
+  ggplot2::ggsave(paste0(p, ".pdf"), plots[[g]], width = 7, height = 4.2)
+  ggplot2::ggsave(paste0(p, ".png"), plots[[g]], width = 7, height = 4.2, dpi = 320)
 }
-write.csv(report$checks,file.path(root,'results/drcmd_eem_v1/verification/report_numeric_checks.csv'),row.names=FALSE)
-s<-report$summary;r<-report$replicates
-wide<-reshape(s[,c('scenario','method','rmse')],idvar='scenario',timevar='method',direction='wide')
-wins_ratio<-sum(wide$rmse.direct_m_gam<wide$rmse.original)
-wins_dr<-sum(wide$rmse.direct_m_gam<wide$rmse.drcmd)
-wins_eem<-sum(wide$rmse.drcmd_eem<wide$rmse.drcmd)
-metric_four<-function(id,field='rmse')paste(vapply(report_methods,function(mm)fmt(cell(id,mm,field)),''),collapse=', ')
-paired_cell<-function(id,field)report$paired[match(id,report$paired$scenario),field]
+write.csv(report$checks, file.path(root, "results/drcmd_eem_v1/verification/report_numeric_checks.csv"),
+  row.names = FALSE
+)
+s <- report$summary
+r <- report$replicates
+wide <- reshape(s[, c("scenario", "method", "rmse")],
+  idvar = "scenario", timevar = "method",
+  direction = "wide"
+)
+wins_ratio <- sum(wide$rmse.direct_m_gam < wide$rmse.original)
+wins_dr <- sum(wide$rmse.direct_m_gam < wide$rmse.drcmd)
+wins_eem <- sum(wide$rmse.drcmd_eem < wide$rmse.drcmd)
+metric_four <- function(id, field = "rmse") {
+  paste(vapply(report_methods, function(mm) {
+    fmt(cell(
+      id,
+      mm, field
+    ))
+  }, ""), collapse = ", ")
+}
+paired_cell <- function(id, field) report$paired[match(id, report$paired$scenario), field]
 ```
 
 # Summary {-}
@@ -139,8 +157,10 @@ Bias and RMSE use every finite estimate; coverage uses available valid intervals
 Vary \(s\in\{1,3,5\}\), with \(n\in\{500,1000\}\), 200 attempts per setting and 80% population missingness. Only the observation mechanism changes. The common true RD is **`r fmt(report$settings[[1]]$truth[1],12)`**.
 
 ```{r calibration1}
-z<-subset(report$settings[[1]],n==500)
-knitr::kable(data.frame(s=z$level,`Calibrated intercept`=sprintf('%.9f',z$c),check.names=FALSE),booktabs=TRUE,row.names=FALSE)
+z <- subset(report$settings[[1]], n == 500)
+knitr::kable(data.frame(s = z$level, `Calibrated intercept` = sprintf("%.9f", z$c), check.names = FALSE),
+  booktabs = TRUE, row.names = FALSE
+)
 ```
 
 ```{r scenario1, fig.cap='Observation heterogeneity: RMSE, bias and 95 percent CI coverage; 200 attempted datasets per setting. Error bars show Monte Carlo uncertainty.'}
@@ -165,8 +185,11 @@ EEM does not reduce RMSE at \(s=3\) or \(s=5\) at either sample size in this run
 Vary \(b\in\{0.5,1.5,3\}\), with \(n\in\{500,1000\}\), 200 attempts per setting and 80% population missingness. \(X_2\) has no generating effect but is retained as an input. The true RD is \(E[\operatorname{expit}(bX_1)-\operatorname{expit}(-0.5+bX_1)]\).
 
 ```{r calibration2}
-z<-subset(report$settings[[2]],n==500)
-knitr::kable(data.frame(b=z$level,`Calibrated intercept`=sprintf('%.9f',z$c),`True RD`=sprintf('%.9f',z$truth),check.names=FALSE),booktabs=TRUE,row.names=FALSE)
+z <- subset(report$settings[[2]], n == 500)
+knitr::kable(data.frame(b = z$level, `Calibrated intercept` = sprintf("%.9f", z$c), `True RD` = sprintf(
+  "%.9f",
+  z$truth
+), check.names = FALSE), booktabs = TRUE, row.names = FALSE)
 ```
 
 ```{r scenario2, fig.cap='Outcome slope: errors and coverage use the slope-specific true risk difference; 200 attempted datasets per setting.'}
@@ -191,8 +214,10 @@ At \(b=3\), EEM reduces RMSE relative to ordinary DRCMD by `r fmt(100*(1-cell('e
 Fix \(\delta=2\), vary \(s\in\{1,5\}\), and use \(n\in\{500,1000\}\), 200 attempts per setting and 80% population missingness. The true RD is **`r fmt(report$settings[[3]]$truth[1],12)`**. The quadratic term appears only in the generator; fitted models keep their additive GAM specification.
 
 ```{r calibration3}
-z<-subset(report$settings[[3]],n==500)
-knitr::kable(data.frame(s=z$level,`Calibrated intercept`=sprintf('%.9f',z$c),check.names=FALSE),booktabs=TRUE,row.names=FALSE)
+z <- subset(report$settings[[3]], n == 500)
+knitr::kable(data.frame(s = z$level, `Calibrated intercept` = sprintf("%.9f", z$c), check.names = FALSE),
+  booktabs = TRUE, row.names = FALSE
+)
 ```
 
 ```{r scenario3, fig.cap='Quadratic outcome logit: RMSE, bias and 95 percent CI coverage; 200 attempted datasets per setting.'}
@@ -213,15 +238,15 @@ Values are reported with Monte Carlo standard errors in parentheses. Each row ha
 \small
 
 ```{r appendix1,results='asis'}
-cat(report_appendix_table(report,1),sep='\n')
+cat(report_appendix_table(report, 1), sep = "\n")
 ```
 
 ```{r appendix2,results='asis'}
-cat(report_appendix_table(report,2),sep='\n')
+cat(report_appendix_table(report, 2), sep = "\n")
 ```
 
 ```{r appendix3,results='asis'}
-cat(report_appendix_table(report,3),sep='\n')
+cat(report_appendix_table(report, 3), sep = "\n")
 ```
 
 \endgroup

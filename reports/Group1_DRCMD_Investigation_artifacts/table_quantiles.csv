@@ -1,0 +1,4 @@
+"Quantile","GAM propensity","Logistic propensity"
+"Median","0.244","0.234"
+"95th percentile","3.721","0.983"
+"99th percentile","13.848","4.626"

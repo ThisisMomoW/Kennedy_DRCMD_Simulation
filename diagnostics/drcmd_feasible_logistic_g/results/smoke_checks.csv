@@ -1,0 +1,4 @@
+"key","baseline_replay_error","modified_finite","logistic_fits","weights_verified","outer_inner_splits_verified","unchanged_kappa_m_verified","independent_score_verified"
+"e01_r0001",0,TRUE,30,TRUE,TRUE,TRUE,TRUE
+"e05_r0087",0,TRUE,30,TRUE,TRUE,TRUE,TRUE
+"e05_r0180",0,TRUE,30,TRUE,TRUE,TRUE,TRUE

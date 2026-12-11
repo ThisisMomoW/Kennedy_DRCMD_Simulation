@@ -1,0 +1,218 @@
+---
+title: "DRCMD: observation weights during training"
+author: "Mo Wang"
+output:
+  pdf_document:
+    number_sections: true
+    latex_engine: pdflatex
+  html_document:
+    toc: true
+fontsize: 10pt
+geometry: margin=1in
+params:
+  project_root: "../.."
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+root <- normalizePath(params$project_root)
+output <- file.path(root, "diagnostics/drcmd_training_weights/results")
+summary <- read.csv(file.path(output, "summary.csv"))
+paired <- read.csv(file.path(output, "paired_mse.csv"))
+propensity <- read.csv(file.path(output, "propensity.csv"))
+ess <- read.csv(file.path(output, "ess.csv"))
+example <- read.csv(file.path(output, "row_272.csv"))
+records <- read.csv(file.path(output, "replicates.csv"))
+stopifnot(nrow(summary) == 8, nrow(paired) == 6, nrow(records) == 1600)
+value <- function(s, version, column) summary[summary$s == s & summary$version == version, column]
+pair <- function(s, comparison, column) paired[paired$s == s & paired$comparison == comparison, column]
+fmt <- function(x, digits = 3) formatC(x, digits = digits, format = "f")
+effect <- function(s, comparison) paste0(sprintf("%.4g",pair(s, comparison, "mse_difference")),
+  " (MCSE ", sprintf("%.4g",pair(s, comparison, "mcse")), "; ", pair(s, comparison, "paired_n"), " pairs)")
+example_checkpoint <- readRDS(file.path(output,"checkpoints/e05_r0087/complete.rds"))
+example_glm <- readRDS(file.path(output,"checkpoints/e05_r0087/D.rds"))$fit$kappa_details[[5]]
+example_ess <- function(version) {
+  x <- example_checkpoint$extracted[[version]]$weights
+  x$ess[x$fold == 5 & x$stage == "est_g"]
+}
+```
+
+# Answers to the two questions
+
+**How much does changing training weights help beyond correcting the final score?**
+At high observation heterogeneity (\(s=5\)), correcting only final \(\kappa\) gives
+RMSE `r fmt(value(5,"B","rmse"))`; using true \(\kappa\) for training as well gives
+`r fmt(value(5,"C","rmse"))`. The paired MSE change C minus B is
+`r effect(5,"C_minus_B")`. At \(s=1\), the corresponding RMSEs are
+`r fmt(value(1,"B","rmse"))` and `r fmt(value(1,"C","rmse"))`, with paired change
+`r effect(1,"C_minus_B")`. These comparisons isolate the consequences of changing
+training weights: both versions use the same true final \(\kappa\), while C refits
+the propensity, outcome and pseudo-outcome regressions.
+The high-heterogeneity improvement is concentrated in extremes and its paired
+Monte Carlo uncertainty is substantial. At low heterogeneity, the additional
+gain from changing training weights is small relative to its MCSE.
+
+**How much does the fitted logistic observation model recover?**
+At \(s=5\), the practical logistic version D has RMSE `r fmt(value(5,"D","rmse"))`,
+compared with `r fmt(value(5,"A","rmse"))` for original DRCMD and
+`r fmt(value(5,"C","rmse"))` for C. Its paired MSE changes are
+`r effect(5,"D_minus_A")` against A and `r effect(5,"D_minus_C")` against C.
+At \(s=1\), D has RMSE `r fmt(value(1,"D","rmse"))`, with D minus A
+`r effect(1,"D_minus_A")` and D minus C `r effect(1,"D_minus_C")`.
+The row-272 comparison below shows how these changes propagate through the fitted
+propensity and pseudo-outcome. This is a correctly specified logistic observation-model
+form for this DGP; its coefficients are estimated, not supplied from truth.
+At \(s=5\), D recovers about
+`r fmt(100*(value(5,"A","rmse")^2-value(5,"D","rmse")^2)/(value(5,"A","rmse")^2-value(5,"C","rmse")^2),1)`%
+of the observed total MSE reduction from A to C. This is a descriptive ratio for
+these 200 replicates, not a precise population recovery rate. Correct functional
+form does not eliminate finite-sample instability.
+
+# Design and native fitting sequence
+
+We reuse the original 200 datasets at each of \(s=1,5\), \(n=500\), and 80% population
+exposure missingness. The true RD is 0.117935793510971. All versions use the same
+observed data, fitting seed, five outer folds and actual internal CV partitions.
+
+| Version | Training \(\kappa\) | Final \(\kappa\) |
+|:--|:--|:--|
+| A | Original binomial GAM | Original binomial GAM |
+| B | Original binomial GAM | True DGP probability |
+| C | True DGP probability | True DGP probability |
+| D | Fitted logistic `R ~ X1 + Y` | Same fitted logistic model |
+
+The installed DRCMD commit is `76dc26abdb921025a2710b2826e96efe9b9df800`.
+All other roles use `SL.gam` with its original defaults (additive smooths of two
+degrees of freedom for continuous covariates). EEM and TMLE are disabled; both
+outer and internal CV use five folds, and the probability cutoff is 0.01.
+
+Within each outer training fold, the package truncates \(\kappa\) to [0.01,0.99],
+fits a binomial outcome GAM on \((X_1,X_2,A)\) and a binomial propensity GAM on
+\((X_1,X_2)\), both with weights \(R/\kappa\), then truncates the fitted propensity
+to [0.01,0.99]. Missing exposure rows have zero training weight. Their package
+placeholder exposure values are not hidden simulated exposures.
+It centers the full-data pseudo-outcomes using the average predicted arm risks
+over **all outer training rows**. Ordinary Gaussian GAM regressions of these
+centered pseudo-outcomes on \((X_1,X_2,Y)\) use weights **R**, not \(R/\kappa\).
+The final arm score is equivalently
+\[
+h_a(X,Y)+\frac{R}{\kappa(X,Y)}\{q_a-h_a(X,Y)\},\qquad
+q_a=m_a(X)+\frac{\mathbf1(A=a)}{g_a(X)}\{Y-m_a(X)\}.
+\]
+Here \(h_a\) is the uncentered fitted conditional mean; the implementation preserves
+the native centered arithmetic and arm-difference estimate `psi_hat_ate`.
+The package's unused direct-contrast regression still runs, and its warnings
+are recorded separately. Scores and RD estimates are never clipped.
+
+C/D call the exported package with a diagnostic, process-local replacement of
+`est_kappa`'s returned predictions. Installed files are unchanged. The original
+GAM \(\kappa\) fit is replayed and discarded solely to preserve RNG consumption
+and the exact native internal splits. Its warnings are labeled as unused-reference
+warnings. D fits its GLM on the relevant outer training rows only. The native
+algorithm does not refit \(\kappa\) inside the downstream learners' internal CV;
+we preserve that generated-weight convention.
+
+# Performance and paired comparisons
+
+Bias, ESD and RMSE include every finite estimate. A/B are reused from the previous
+diagnostic and checked against a native replay. There are
+`r sum(summary$failures)` version-level point-fit failures across 1,600 records;
+success counts appear below. This diagnostic does not reinterpret native SEs
+as validated inference under altered nuisance fitting.
+
+```{r performance, results='asis'}
+table <- data.frame(s=summary$s, Version=summary$version,
+  Successful=paste0(summary$finite_n,"/",summary$attempted),
+  Bias=sprintf("%.3f (%.3f)",summary$bias,summary$bias_mcse),
+  ESD=fmt(summary$empirical_sd), RMSE=sprintf("%.3f (%.3f)",summary$rmse,summary$rmse_mcse))
+knitr::kable(table,booktabs=TRUE,row.names=FALSE,
+  caption="All finite estimates. Parentheses give Monte Carlo SEs.")
+```
+
+Negative paired MSE changes favor the first version. Each setting uses the **same
+five largest A errors** for all comparisons. The signed top-five contribution
+is measured per paired replication; its ratio to the total can exceed 100% or
+be negative when other pairs offset it.
+
+```{r paired, results='asis'}
+table <- data.frame(s=paired$s, Comparison=gsub("_minus_"," - ",paired$comparison),
+  Pairs=paired$paired_n, `MSE change`=sprintf("%.4g",paired$mse_difference), MCSE=sprintf("%.4g",paired$mcse),
+  `Smaller error`=paste0(fmt(100*paired$smaller_absolute_error_fraction,1),"%"),
+  `Top-five share`=paste0(fmt(100*paired$top5_signed_share,1),"%"),check.names=FALSE)
+knitr::kable(table,booktabs=TRUE,row.names=FALSE,
+  caption="Paired squared-error changes and concentration in A's five largest errors.")
+```
+
+For C minus B, those five errors account for
+`r fmt(100*pair(5,"C_minus_B","top5_signed_share"),1)`% of the net MSE change at
+\(s=5\); C has smaller absolute error in
+`r fmt(100*pair(5,"C_minus_B","smaller_absolute_error_fraction"),1)`% of pairs.
+Excluding those five is a **diagnostic only**: the remaining
+`r pair(5,"C_minus_B","remaining_paired_n")` pairs have mean change
+`r fmt(pair(5,"C_minus_B","remaining_mse_difference"),4)` (MCSE
+`r fmt(pair(5,"C_minus_B","remaining_mcse"),4)`). The primary analysis retains them.
+Normal Monte Carlo approximations may be imprecise when a few errors dominate.
+
+# Propensity clipping, weights and row 272
+
+The clipping diagnostic pools held-out rows from successful fits whose true
+\(g_1\in[0.4,0.6]\). Numerators count fitted propensities at either 0.01 or 0.99.
+ESS summarizes the observation weights for each outer training fold; outcome and
+propensity fits use identical weights, so each fold is counted once.
+
+```{r propensity_table, results='asis'}
+table <- merge(propensity,ess,by=c("s","version"),sort=TRUE)
+display <- data.frame(s=table$s,Version=table$version,
+  `Boundary / eligible`=paste0(table$boundary_n," / ",table$denominator),
+  Percent=fmt(100*table$boundary_proportion,2),
+  `Mean ESS`=fmt(table$mean_ess,1),`Median ESS`=fmt(table$median_ess,1),
+  `Minimum ESS`=fmt(table$min_ess,1),check.names=FALSE)
+knitr::kable(display,booktabs=TRUE,row.names=FALSE,
+  caption="Held-out propensity boundaries and upstream training-weight ESS.")
+```
+
+At \(s=5\), true training weights reduce central-propensity boundary hits from
+629/75,517 (0.833%) to 432/75,517 (0.572%). The fitted logistic version instead has
+673/75,517 (0.891%). Mean training ESS changes only from 30.26 to 30.85 under true
+weights and is 30.25 under D; observation heterogeneity still leaves limited
+effective information even with true probabilities. No such boundary hits occur
+at \(s=1\), among 75,640 eligible observations per version.
+
+Replication **e05_r0087**, fold 5, row 272 has observed \(A=1,Y=0\), true
+\(g_1\approx0.487\), and true \(\kappa\approx0.01872\). Its contribution is its
+individual arm-score difference divided by 500. The displayed \(h_1\) is uncentered.
+
+```{r row272, results='asis'}
+table <- data.frame(Version=example$version, g1=fmt(example$fitted_g1),
+  m1=fmt(example$fitted_m1), q1=fmt(example$q1), h1=fmt(example$fitted_h1),
+  Kappa=fmt(example$final_kappa,4), Contribution=fmt(example$row_rd_contribution),
+  RD=fmt(example$replicate_estimate))
+knitr::kable(table,booktabs=TRUE,row.names=FALSE,
+  caption="The same observation under each training/final-score intervention.")
+```
+
+Changing only final \(\kappa\) leaves its fitted \(g_1,m_1,q_1,h_1\) unchanged.
+C changes fitted \(g_1\) from `r fmt(example$fitted_g1[1],4)` to
+`r fmt(example$fitted_g1[3],4)` and \(q_1\) from `r fmt(example$q1[1])` to
+`r fmt(example$q1[3])`; D gives `r fmt(example$fitted_g1[4],4)` and
+`r fmt(example$q1[4])`. The replicate RD becomes `r fmt(example$replicate_estimate[3])`
+under C and `r fmt(example$replicate_estimate[4])` under D. These controlled
+comparisons locate the effect of the training-weight change, including its
+downstream refitting. They do not separate the contributions of improved g,
+improved m and refitted h, nor establish an asymptotic ranking.
+
+The C propensity is still far from the true 0.487; changing observation weights
+does not fully stabilize the downstream fit. In this fold the training-weight
+ESS is `r fmt(example_ess("A"),2)` for A/B, `r fmt(example_ess("C"),2)` for C and
+`r fmt(example_ess("D"),2)` for D. The D logistic coefficients (intercept, X1, Y)
+are `r paste(fmt(example_glm$model$coefficients,3),collapse=", ")`, compared with
+the true values approximately -2.292, 2, 1. They give this row raw
+$\widehat\kappa$ = `r fmt(example_glm$raw[272],5)`, below the 0.01 cutoff. Thus a
+correctly specified estimated observation model can still produce poor weights
+in a particular finite sample.
+
+The fitted logistic observation model is a practical candidate **under this
+generating design**, where its functional form is correct. Performance under
+more general observation mechanisms remains untested. Data identities, splits,
+warnings, convergence records, full predictions, paired errors and exact
+reproduction commands are saved with this report.

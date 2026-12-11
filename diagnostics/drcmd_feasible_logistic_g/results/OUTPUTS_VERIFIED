@@ -1,0 +1,4 @@
+PASS: 400 original datasets, 800 primary records, 400 saved Kennedy references.
+All six performance rows recomputed from finite estimates; paired MSEs, MCSEs and top-five contributions checked.
+Feasible baseline summaries match the previous training-weight diagnostic.
+Propensity counts, RMSEs and both requested feasible row traces independently checked.

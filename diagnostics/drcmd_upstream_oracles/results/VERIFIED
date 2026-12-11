@@ -1,0 +1,4 @@
+PASS: 400 datasets, C reconstruction and native fitting/scoring.
+Truth from Scenario 1; replacements checked on both training and held-out rows.
+Unchanged fitted components are identical to C; h refitted with original inner splits.
+Independent uncentered arm-score calculation agrees; original inputs unchanged.

@@ -1,0 +1,5 @@
+COMPLETE
+EEM attempts: 3200 of 3200
+Original 9600 method records and 48 summaries preserved.
+Paired difference = squared error(drcmd) - squared error(drcmd_eem); positive favors EEM.
+Pending EEM fits are not counted as failures. Coverage uses valid intervals.

@@ -1,0 +1,6 @@
+PASS: 3200 EEM attempts, all finite with valid intervals; 12800 four-method records, 64 summary rows.
+PASS: 3200 dataset/fold/seed matches and 16000 native EEM fold calls; no ordinary augmentation/TMLE calls.
+PASS: Slurm array 37296696: all 320 tasks COMPLETED with exit code 0:0.
+PASS: Original source, checkpoint inputs, results and earlier PDF retain their recorded hashes.
+PASS: Primary DRCMD PDF numbers verified against CSVs; both report render commands completed.
+No original method was refitted. All finite extreme estimates and fitting warnings were retained.

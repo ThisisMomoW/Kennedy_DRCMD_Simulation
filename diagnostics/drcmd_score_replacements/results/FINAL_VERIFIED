@@ -1,0 +1,4 @@
+PASS: 600 datasets, 3600 records, 18 independently recomputed summary rows, 15 paired rows.
+All 33 numerical table rows match the rendered PDF and saved CSVs.
+Original manifests unchanged; source guards and protected-output checks passed.
+Verified: 2026-12-07 05:45:44

@@ -1,0 +1,125 @@
+---
+title: "DRCMD score-replacement diagnostics"
+author: "Mo Wang"
+date: "December 3, 2026"
+output:
+  pdf_document:
+    number_sections: true
+    latex_engine: pdflatex
+  html_document:
+    toc: true
+fontsize: 10pt
+geometry: margin=1in
+params:
+  project_root: "../.."
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, fig.align = "center")
+root <- normalizePath(params$project_root, mustWork = TRUE)
+source(file.path(root, "diagnostics/drcmd_score_replacements/functions.R"))
+output <- file.path(root, "diagnostics/drcmd_score_replacements/results")
+summary <- read.csv(file.path(output, "summary.csv"))
+paired <- read.csv(file.path(output, "paired_mse.csv"))
+records <- read.csv(file.path(output, "replicates.csv"))
+stopifnot(nrow(summary) == 18, nrow(records) == 3600, all(summary$attempted == 200))
+fmt <- function(x, digits = 3) formatC(x, digits = digits, format = "f")
+value <- function(s, method, column) summary[summary$s == s & summary$method == method, column]
+pair_value <- function(s, method, column) paired[paired$s == s & paired$method == method, column]
+short_labels <- c(baseline = "DRCMD", true_kappa = "True kappa", exact_h_fitted = "Exact h (fitted q)",
+  true_kappa_exact_h = "True kappa + exact h", all_oracle = "All oracle", kennedy_direct = "Kennedy direct GAM")
+cell <- function(estimate, mcse) sprintf("%.3f (%.3f)", estimate, mcse)
+```
+
+# Findings
+
+Replacing only the **final observation probabilities** gives the largest single-component RMSE reduction in all three settings. At \(s=1,3,5\), ordinary DRCMD has RMSE `r paste(vapply(c(1,3,5), function(s) fmt(value(s,"baseline","rmse")), ""), collapse=", ")`; the true-final-\(\kappa\) version has RMSE `r paste(vapply(c(1,3,5), function(s) fmt(value(s,"true_kappa","rmse")), ""), collapse=", ")`. Replacing the conditional pseudo-outcome regression also helps in the primary aggregate comparison, but less than replacing final \(\kappa\).
+
+The magnitude of these gains is sensitive to extremes. At \(s=3\), one baseline replication accounts for `r fmt(100*value(3,"baseline","top1_squared_error_fraction"),1)`% of total squared error. Its five largest errors account for `r fmt(100*pair_value(3,"true_kappa","top5_signed_share_of_difference"),1)`% of the net MSE reduction from true final \(\kappa\). At \(s=5\), that share is `r fmt(100*pair_value(5,"true_kappa","top5_signed_share_of_difference"),1)`%, while true final \(\kappa\) improves absolute error in `r fmt(100*pair_value(5,"true_kappa","fraction_smaller_absolute_error"),1)`% of pairs. Thus the gain is concentrated but is not confined to the largest errors.
+
+Both replacements together still leave RMSE `r fmt(value(3,"true_kappa_exact_h","rmse"))` at \(s=3\) and `r fmt(value(5,"true_kappa_exact_h","rmse"))` at \(s=5\), versus all-oracle RMSE `r fmt(value(3,"all_oracle","rmse"))` and `r fmt(value(5,"all_oracle","rmse"))`. The remaining gap, together with the extreme fitted propensities and outcome predictions below, supports examining **observation-probability estimation and the weighted upstream propensity/outcome fits first**. Repairing only the final regression does not resolve these cases. This analysis does not isolate whether improved upstream observation weights alone would repair those fits; that intervention was not run.
+
+```{r rmse_plot, fig.width=7, fig.height=3.3, fig.cap='RMSE on the original 200 datasets per setting. Bars are approximate 95 percent Monte Carlo uncertainty intervals. All finite extremes are retained.'}
+plot_data <- summary
+plot_data$method <- factor(plot_data$method, levels = diagnostic_methods)
+plot_data$lower <- pmax(.Machine$double.eps, plot_data$rmse - 1.96*plot_data$rmse_mcse)
+plot_data$upper <- plot_data$rmse + 1.96*plot_data$rmse_mcse
+colors <- c(baseline="#2E5378", true_kappa="#56B4E9", exact_h_fitted="#D55E00",
+  true_kappa_exact_h="#8E5BB7", all_oracle="#555555", kennedy_direct="#00867D")
+figure <- ggplot2::ggplot(plot_data, ggplot2::aes(s, rmse, color=method, shape=method, group=method)) +
+  ggplot2::geom_errorbar(ggplot2::aes(ymin=lower,ymax=upper),width=.04,
+    position=ggplot2::position_dodge(.18),linewidth=.3) +
+  ggplot2::geom_line(position=ggplot2::position_dodge(.18),linewidth=.5) +
+  ggplot2::geom_point(position=ggplot2::position_dodge(.18),size=2) +
+  ggplot2::scale_y_log10() + ggplot2::scale_x_continuous(breaks=c(1,3,5)) +
+  ggplot2::scale_color_manual(values=colors,labels=short_labels) +
+  ggplot2::scale_shape_manual(values=c(16,17,15,18,4,8),labels=short_labels) +
+  ggplot2::labs(x="Observation-probability scale s",y="RMSE (log scale)",color=NULL,shape=NULL) +
+  ggplot2::theme_classic(base_size=10) + ggplot2::theme(legend.position="bottom") +
+  ggplot2::guides(color=ggplot2::guide_legend(nrow=2),shape=ggplot2::guide_legend(nrow=2))
+ggplot2::ggsave(file.path(output,"rmse.pdf"),figure,width=7,height=3.3)
+ggplot2::ggsave(file.path(output,"rmse.png"),figure,width=7,height=3.3,dpi=320)
+print(figure)
+```
+
+# Design and replacements
+
+We reuse Scenario 1 at \(n=500\), \(s\in\{1,3,5\}\), 80% population missingness and 200 attempted datasets per setting. Independent \(X_1,X_2\sim U(-1,1)\), with
+\[
+\begin{aligned}
+\operatorname{logit}g_1(X)&=0.4X_1-0.4X_2,\\
+\operatorname{logit}m_a(X)&=-0.5+0.5X_1+0.5X_2+0.5a,\\
+\operatorname{logit}\kappa(X,Y)&=c_s+s(0.4X_1+0.2Y).
+\end{aligned}
+\]
+The fixed calibrated intercepts are approximately \(-1.495412841,-1.831159334,-2.292373277\), and the true RD is \(0.117935793510971\). We read the original observed data, seeds, five outer folds, held-out nuisance predictions and training centering constants. No nuisance model was refitted for these diagnostics.
+
+The saved ordinary DRCMD fits use official commit `76dc26abdb921025a2710b2826e96efe9b9df800`, `SL.gam`, five outer folds, five internal CV folds, cutoff 0.01, `eem_ind=FALSE` and `tml=FALSE`. The reported estimate is the native **arm difference**, not its unused direct-contrast fit.
+
+Let \(\widehat q_a=\widehat m_a+\mathbf1(A=a)(Y-\widehat m_a)/\widehat g_a\). In uncentered notation the arm score is
+\[
+\widehat h_a+\frac{R}{\widehat\kappa}(\widehat q_a-\widehat h_a).
+\]
+The implementation retains the package's equivalent centered calculation, including each fold's original training plugin. For the exact conditional mean of the **fitted** pseudo-outcome, we use
+\[
+h_a^{\mathrm{fit}}(X,Y)=\widehat m_a(X)+
+\frac{\lambda_a^{\mathrm{true}}(X,Y)}{\widehat g_a(X)}\{Y-\widehat m_a(X)\},
+\]
+where \(\lambda_a^{\mathrm{true}}\) follows from Bayes' rule under the generating model. This differs from \(h_a^{\mathrm{true}}\), which uses true \(m_a,g_a\) as well.
+
+The five versions are baseline; true final \(\kappa\) only; exact \(h^{\mathrm{fit}}\) only; both; and all true nuisances. Versions 1--4 retain the original fitted \(m,g\), their clipping, and original centering. Replaced \(\kappa\) uses the same [0.01,0.99] convention, which does not alter any true probabilities here. The all-oracle score uses untruncated true functions and true marginal arm risks for centering. No final score or estimate is clipped. Oracle information is used only for these labeled diagnostics.
+
+# Numerical results and denominators
+
+Every version has **200 finite estimates per setting**, with zero inherited fit failures or diagnostic failures in these 600 datasets. Existing Kennedy direct GAM results are included on those same datasets. The largest absolute discrepancy between a reconstructed baseline and its saved estimate is `r format(max(records$baseline_reconstruction_error),scientific=TRUE,digits=3)`. Bias and RMSE use all finite estimates; ESD is their empirical SD. Parentheses give approximate Monte Carlo SEs. No new CI coverage analysis is performed for the oracle replacements.
+
+```{r numerical_table, results='asis'}
+table <- data.frame(s=summary$s, Method=unname(short_labels[summary$method]),
+  `Bias (MCSE)`=cell(summary$bias,summary$bias_mcse),
+  `ESD (MCSE)`=cell(summary$empirical_sd,summary$empirical_sd_mcse),
+  `RMSE (MCSE)`=cell(summary$rmse,summary$rmse_mcse),check.names=FALSE)
+knitr::kable(table,booktabs=TRUE,row.names=FALSE,caption="All finite estimates, including extremes.")
+```
+
+For each replacement, the paired change is its squared error **minus** baseline squared error. Negative values favor the replacement. MCSE is the SD of the paired differences divided by \(\sqrt{200}\). All paired denominators are **200**. The normal Monte Carlo approximations can be imprecise when an extreme dominates the empirical second moment.
+
+```{r paired_table, results='asis'}
+table <- data.frame(s=paired$s, Method=unname(short_labels[paired$method]),
+  `MSE change`=sprintf("%.4g",paired$mse_difference),MCSE=sprintf("%.4g",paired$mcse),
+  `Smaller absolute error`=sprintf("%.1f%%",100*paired$fraction_smaller_absolute_error),check.names=FALSE)
+knitr::kable(table,booktabs=TRUE,row.names=FALSE,caption="Paired comparisons with baseline DRCMD; 200 pairs per row.")
+```
+
+Removing the baseline's five largest errors is a **diagnostic only**, never the primary analysis. For true final \(\kappa\), the remaining 195 pairs have mean MSE changes `r paste(vapply(c(1,3,5),function(s)fmt(pair_value(s,"true_kappa","excluding_baseline_top5_difference"),4),""),collapse=", ")` at \(s=1,3,5\). Exact \(h^{\mathrm{fit}}\) alone instead has change `r fmt(pair_value(3,"exact_h_fitted","excluding_baseline_top5_difference"),4)` at \(s=3\) after that exclusion, showing why an aggregate improvement is not a uniform benefit.
+
+# Extreme replicates and interpretation
+
+At \(s=3\), **e03_r0116** has baseline RD \(-16.8098\). Outer fold 1 contributes \(-16.8778\) to the overall average; rows 25 and 414 alone contribute \(-9.3498\) and \(-7.5700\). For row 25, fitted \(\kappa=0.01\) versus true 0.04893, fitted \(g_1=0.01641\) versus true 0.44197, and fitted \(m_1=0.77699\) versus true 0.34182. Its observed arm-1 pseudo-outcome is \(-46.5619\), and its RD score is about \(-4674.91\). Replacing final \(\kappa\) reduces the replication estimate to \(-3.4008\); replacing exact \(h^{\mathrm{fit}}\) gives \(-10.6247\); both give \(-2.3057\); the all-oracle estimate is 0.06879.
+
+At \(s=5\), **e05_r0087** has baseline RD \(-18.7110\). Row 272 in fold 5 contributes \(-18.4809\). Its fitted \(\kappa=0.01\) versus true 0.01872, fitted \(g_1=0.01\) versus true 0.48687, and fitted \(m_1=0.91224\) versus true 0.31697 produce \(\widehat q_1=-90.3114\). Its fitted uncentered \(h_1=0.9592\), whereas the exact mean of that fitted pseudo-outcome is \(-40.4755\). The corresponding replication estimates are \(-9.9754\) with true final \(\kappa\), \(-11.2193\) with exact \(h^{\mathrm{fit}}\), \(-6.3542\) with both, and 0.02183 with all true nuisances. The latter contrast shows that final-score replacements alone do not repair the fitted upstream quantities.
+
+These are supported numerical mechanisms: underestimated observation probabilities amplify already extreme pseudo-outcome residuals, and the fitted propensity/outcome functions make those pseudo-outcomes unstable. The final regression also misses their conditional means. Fold 5 in the second case has 72 observed training exposures but upstream weight ESS about 20.45; its held-out weight ESS is only 3.73. Those diagnostics locate the problem but do not prove which modeling change will repair it. Saved warning categories are kept separate, including warnings from unused direct-contrast fits; no unrecorded convergence status is inferred.
+
+The evidence favors checking observation-model calibration and weighted propensity/outcome estimation before focusing exclusively on the final regression. Finite-sample bias estimates have substantial Monte Carlo uncertainty, especially at \(s=3,5\); these 200-replication comparisons do not establish persistent bias, an asymptotic ranking, or a failure of the published score formula.
+
+All detailed results, fold diagnostics, upstream weight summaries, warnings and individual scores for the five largest baseline errors per setting are saved alongside this report. The report reads saved CSVs only. Commands and source/manifest preservation details are in the diagnostic README and `maintenance/readability_20261203/README.md`.

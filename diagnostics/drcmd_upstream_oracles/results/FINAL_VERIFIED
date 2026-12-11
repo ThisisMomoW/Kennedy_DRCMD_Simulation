@@ -1,0 +1,4 @@
+PASS: 400 datasets; 1600 primary records plus 400 matching all-oracle values.
+C estimates unchanged; numerical summaries, paired MCSEs, top-five attribution and row traces verified.
+Rendered performance table agrees with CSVs.
+Verified: 2026-12-09 04:31:18

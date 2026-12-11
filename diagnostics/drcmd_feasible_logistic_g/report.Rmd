@@ -1,0 +1,203 @@
+---
+title: "DRCMD with an estimated logistic propensity"
+author: "Mo Wang"
+output:
+  pdf_document:
+    number_sections: true
+    latex_engine: pdflatex
+  html_document:
+    toc: true
+fontsize: 10pt
+geometry: margin=1in
+params:
+  project_root: "../.."
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+root <- normalizePath(params$project_root)
+output <- file.path(root, "diagnostics/drcmd_feasible_logistic_g/results")
+read_table <- function(name) read.csv(file.path(output, paste0(name, ".csv")))
+summary <- read_table("summary")
+paired <- read_table("paired_mse")
+propensity <- read_table("propensity_summary")
+propensity_pairs <- read_table("propensity_pairs")
+traces <- read_table("row_traces")
+records <- read_table("replicates")
+warnings <- read_table("warnings")
+models <- read_table("logistic_models")
+stopifnot(nrow(summary) == 6, nrow(paired) == 2, nrow(records) == 1200)
+fmt <- function(x, digits = 3) formatC(x, digits = digits, format = "f")
+value <- function(s, version, column) summary[summary$s == s & summary$version == version, column]
+pair <- function(s, column) paired[paired$s == s, column]
+prop <- function(s, version, column) propensity[propensity$s == s & propensity$version == version, column]
+labels <- c(baseline = "DRCMD: GAM g", logistic_g = "DRCMD: logistic g", kennedy_direct = "Kennedy direct GAM")
+label <- function(x) unname(labels[x])
+```
+
+# Main findings
+
+Changing only the exposure-propensity learner to weighted main-effects logistic
+regression reduced the observed RD RMSE at high heterogeneity (\(s=5\)) from
+`r fmt(value(5,"baseline","rmse"))` to `r fmt(value(5,"logistic_g","rmse"))`.
+The paired MSE change (modified minus baseline) was
+`r fmt(pair(5,"mse_difference"))` with Monte Carlo SE `r fmt(pair(5,"mcse"))`,
+using all `r pair(5,"paired_n")` pairs. The modification had smaller absolute
+error in `r pair(5,"smaller_error_n")`/200 replicates
+(`r fmt(100*pair(5,"smaller_error_fraction"),0)`%).
+There was also a smaller RMSE reduction at \(s=1\), from
+`r fmt(value(1,"baseline","rmse"))` to `r fmt(value(1,"logistic_g","rmse"))`;
+its paired MSE change is less precisely distinguished from zero.
+
+The improvement is substantial but does not remove instability. At \(s=5\),
+out-of-range RD estimates fell from `r value(5,"baseline","outside")` to
+`r value(5,"logistic_g","outside")`; the modified estimates still reached
+`r fmt(value(5,"logistic_g","minimum"))`. Bias changed from
+`r fmt(value(5,"baseline","bias"))` to `r fmt(value(5,"logistic_g","bias"))`,
+so the RMSE gain is principally a reduction in dispersion, not an observed
+reduction in absolute bias.
+
+```{r performance, results='asis'}
+t <- data.frame(s = summary$s, Method = label(summary$version),
+  `Bias (MCSE)` = paste0(fmt(summary$bias), " (", fmt(summary$bias_mcse), ")"),
+  ESD = fmt(summary$empirical_sd),
+  `RMSE (MCSE)` = paste0(fmt(summary$rmse), " (", fmt(summary$rmse_mcse), ")"),
+  Outside = summary$outside, Finite = paste0(summary$successful, "/", summary$attempted),
+  check.names = FALSE)
+knitr::kable(t, caption = "All finite estimates are retained. Outside counts refer to RD estimates outside [-1,1]. Kennedy results are saved, dataset-matched context.")
+```
+
+On the same 200 high-heterogeneity datasets, Kennedy direct GAM has RMSE
+`r fmt(value(5,"kennedy_direct","rmse"))`. The DRCMD-minus-Kennedy RMSE gap changes
+from `r fmt(value(5,"baseline","rmse")-value(5,"kennedy_direct","rmse"))` to
+`r fmt(value(5,"logistic_g","rmse")-value(5,"kennedy_direct","rmse"))`.
+This is a descriptive reversal on these datasets, not evidence of a universal
+ranking. At \(s=1\), Kennedy's RMSE is `r fmt(value(1,"kennedy_direct","rmse"))`.
+
+# Controlled comparison and propensity accuracy
+
+Both procedures are fully feasible. We reuse the original 200 datasets at each
+of \(s=1,5\), with \(n=500\), 80% population exposure missingness and true
+RD 0.117935793510971. The exposure, outcome and observation logits are respectively
+\(0.4X_1-0.4X_2\), \(-0.5+0.5X_1+0.5X_2+0.5A\), and
+\(c_s+s(0.4X_1+0.2Y)\), with independent uniform(-1,1) covariates and the
+original population-calibrated intercepts. No data are regenerated.
+
+The baseline uses the original GAM fits throughout. The modified procedure
+reuses its fitted \(\kappa\) and \(m_a\) on training and held-out rows exactly.
+In each outer training fold, it estimates \(g_1\) by binomial-logit
+`A ~ X1 + X2` using observed exposures and weights \(1/\widehat\kappa\).
+The main-effects logistic form for \(g\) is **correctly specified in Scenario 1**;
+the coefficients and observation weights are still estimated. Only the g learner
+changes. Both arm pseudo-outcomes and their Gaussian GAM regressions are refitted.
+Truth enters only the evaluation of completed fits.
+
+Both versions use the same five outer folds and actual internal CV partitions,
+cutoff 0.01, and ordinary DRCMD with EEM and TMLE disabled. The point estimate is
+the native arm difference `psi_hat_ate`. For arm \(a\), the package centers
+\(q_a=m_a+\mathbf1(A=a)(Y-m_a)/g_a\) by the mean training \(m_a\), regresses the
+centered response on \((X_1,X_2,Y)\) with R weights, and evaluates the original
+centered final score. Equivalently its uncentered score is
+\(h_a+R(q_a-h_a)/\widehat\kappa\). Training constants and final fitted kappa are
+unchanged; neither q nor the final RD is clipped.
+
+```{r propensity, results='asis'}
+t <- data.frame(s = propensity$s, `g learner` = ifelse(propensity$version == "baseline", "GAM", "Logistic"),
+  `Held-out g RMSE` = fmt(propensity$g_rmse),
+  `Cutoff hits / central rows` = paste0(propensity$boundary_n, " / ", propensity$central_n),
+  Percent = fmt(100*propensity$boundary_fraction, 2), check.names = FALSE)
+knitr::kable(t, caption = "Held-out propensity accuracy. Central rows have true g1 in [0.4,0.6]; hits are fitted g1 at 0.01 or 0.99. Each setting/version has 100,000 held-out predictions across 200 replicates.")
+```
+
+Propensity MSE improved in `r propensity_pairs$improved_n[propensity_pairs$s==5]`/200
+replicates at \(s=5\) and `r propensity_pairs$improved_n[propensity_pairs$s==1]`/200
+at \(s=1\). At \(s=5\), the paired change in propensity MSE is
+`r fmt(propensity_pairs$g_mse_difference[propensity_pairs$s==5],5)`
+(MCSE `r fmt(propensity_pairs$mcse[propensity_pairs$s==5],5)`). This is broader
+evidence of prediction improvement than the two row examples alone.
+
+# Paired errors and the extreme observations
+
+```{r paired, results='asis'}
+t <- data.frame(s = paired$s, Pairs = paired$paired_n,
+  `MSE change (MCSE)` = paste0(fmt(paired$mse_difference,4), " (", fmt(paired$mcse,4), ")"),
+  `Smaller error` = paste0(paired$smaller_error_n, "/", paired$paired_n),
+  `Top-five share` = paste0(fmt(100*paired$top5_signed_share,1), "%"),
+  `Other 195 change (MCSE)` = paste0(fmt(paired$remaining_mse_change,4), " (", fmt(paired$remaining_mcse,4), ")"),
+  check.names = FALSE)
+knitr::kable(t, caption = "Negative MSE changes favor logistic g. The five largest absolute baseline errors are fixed within each setting. The final column is a diagnostic only; they remain in the primary analysis.")
+```
+
+At \(s=5\), the fixed five largest baseline errors contribute
+`r fmt(pair(5,"top5_mse_contribution"))` of the full mean change of
+`r fmt(pair(5,"mse_difference"))`, or `r fmt(100*pair(5,"top5_signed_share"),1)`%.
+Among the remaining 195 pairs, RMSE changes from
+`r fmt(pair(5,"baseline_rmse_without_top5"))` to
+`r fmt(pair(5,"modified_rmse_without_top5"))`.
+Thus the gain is concentrated in extremes but is not confined to those five.
+At \(s=1\), the five largest baseline errors account for
+`r fmt(100*pair(1,"top5_signed_share"),1)`% of the smaller overall gain.
+Monte Carlo SEs use independent simulation replicates; heavy tails limit the
+precision of a 200-replicate comparison.
+
+```{r row-traces, results='asis'}
+t <- data.frame(Replicate = sub("e05_", "", traces$key), Row = traces$row,
+  `g learner` = ifelse(traces$version == "baseline", "GAM", "Logistic"),
+  g1 = fmt(traces$g1,5), q1 = fmt(traces$q1,2),
+  `Row RD / n` = fmt(traces$row_rd_contribution,3),
+  `Replicate RD` = fmt(traces$estimate,3), check.names = FALSE)
+knitr::kable(t, caption = "Requested feasible row traces: e05_r0087, row 272 (fold 5), and e05_r0180, row 110 (fold 1). Row RD / n is the signed individual score difference divided by 500.")
+```
+
+Both rows have observed \(A=1,Y=0\). The logistic propensity moves away from
+0.01, reducing the magnitude of the arm-1 pseudo-outcome and the row's negative
+RD contribution. However, it remains far below true g1 (0.487 for row 272 and
+0.328 for row 110). The unchanged outcome predictions m1 are 0.912 and 0.999,
+respectively, while fitted final kappa remains 0.010 and 0.01287. The small
+propensity and observation denominators therefore still amplify large outcome
+residuals. Refit h predictions and both arm contributions are saved in
+`row_traces.csv`; the table uses the ordinary feasible baseline, not the earlier
+true-kappa version. Changing g alone demonstrably reduces these errors, but these
+traces do not establish which additional model change would best resolve them.
+
+# Fit status and reproducibility
+
+All 200 estimates per method and setting were finite, with no execution failures
+or timeouts, and all 200 native intervals per setting/version were available.
+Finite output does not imply every subfit converged: 9 of 12,000 logistic fits
+reported nonconvergence, including two full outer-training fits in `e05_r0013`
+and seven internal-CV fits across `e05_r0013` and `e05_r0195`. Their finite
+estimates are retained. The GAM objects did not expose a `converged` flag;
+their captured warnings and iteration information remain available. Native
+all-zero ensemble warnings from the unused direct-contrast regressions are
+recorded separately and do not replace the selected arm-difference estimate.
+
+The pinned DRCMD 0.1.0 commit is
+`76dc26abdb921025a2710b2826e96efe9b9df800`, with SuperLearner 2.0-40 and
+gam 1.22-4. The GAM wrapper uses `deg.gam=2` and `cts.num=4`.
+The exported package function is called; a temporary in-process adapter reuses
+baseline kappa/m and restores the original RNG state before g fitting. Installed
+package files are unchanged. Every full and inner logistic fit's actual
+`prior.weights` was checked. Smoke tests additionally reproduced g coefficients
+and predictions by an independent weighted `glm` call. Baseline point estimates
+matched saved values exactly on all 400 datasets; score reconstruction, outer
+folds, g/h inner splits, data hashes, seeds and unchanged nuisance predictions
+also passed verification.
+
+The new directory is `diagnostics/drcmd_feasible_logistic_g/`. Its README gives
+the run, validation and scheduler commands. `results/` contains replicate-level
+results, paired changes, MCSEs, propensity diagnostics, row traces, warnings and
+checkpoints. Rendering uses only these saved outputs:
+
+```{r render-command, eval=FALSE, echo=TRUE}
+rmarkdown::render("diagnostics/drcmd_feasible_logistic_g/report.Rmd",
+  output_format = "pdf_document",
+  output_file = "DRCMD_Feasible_Logistic_G.pdf",
+  output_dir = "diagnostics/drcmd_feasible_logistic_g/results")
+```
+
+The estimated logistic model improves held-out g prediction and carries a
+substantial gain through to RD estimation at high heterogeneity. The observed
+gain depends heavily, but not entirely, on a few extreme datasets. Remaining
+extremes and numerical warnings show that correct propensity-model form alone
+does not guarantee stable estimation, unbiasedness or valid inference.

@@ -1,0 +1,9 @@
+$epsilon
+[1] 1e-08
+
+$maxit
+[1] 25
+
+$trace
+[1] FALSE
+

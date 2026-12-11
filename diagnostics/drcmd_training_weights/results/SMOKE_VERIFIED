@@ -1,0 +1,4 @@
+Verified 2 paired datasets.
+Native code matches inspected pinned source; original A/B estimates retained.
+Outer and all applicable internal splits match; no EEM/TMLE; training weights checked.
+Source and original input hashes unchanged.

@@ -1,0 +1,5 @@
+"Version","Training kappa","Final kappa","RMSE, s = 1","RMSE, s = 5"
+"A: fully estimated","Fitted GAM","Fitted GAM","0.133","2.575"
+"B: final oracle","Fitted GAM","True","0.117","1.554"
+"C: training + final oracle","True","True","0.116","1.354"
+"D: logistic kappa","Fitted logistic","Fitted logistic","0.119","2.314"

@@ -1,0 +1,6 @@
+"Version","h","RMSE, s = 1","Outside, s = 1","RMSE, s = 5","Outside, s = 5"
+"C: baseline (fitted g, m)","Estimated","0.116",0,"1.354",22
+"C_g: true g, fitted m","Estimated","0.107",0,"0.196",0
+"C_m: fitted g, true m","Estimated","0.119",0,"0.922",25
+"C_gm: true g and m","Estimated","0.106",0,"0.174",0
+"All oracle: exact h also","Exact","0.104",0,"0.147",0

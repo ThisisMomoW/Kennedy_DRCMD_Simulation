@@ -1,0 +1,7 @@
+PASS: 400 paired original datasets; no source/checkpoint changes to the original study.
+All 40 Slurm array tasks completed with exit 0:0; no execution timeouts.
+Baseline replay error zero; native package, weights, prediction provenance and splits verified.
+Six summary rows and paired CSVs verified against replicate-level results.
+PDF numbers and requested row traces verified against CSVs; HTML also rendered.
+Nine nonconverged logistic subfits in two replicates retained with finite estimates.
+Existing three/four-method study source and protected result guards passed; changes remain local.
